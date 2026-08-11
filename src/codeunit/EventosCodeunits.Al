@@ -681,7 +681,7 @@ codeunit 50015 ControldeEventosCodeunits
         GLEntry."Global Dimension 4 Code" := GenJournalLine."Shortcut Dimension 4 Code";
         GLEntry."Global Dimension 5 Code" := GenJournalLine."Shortcut Dimension 5 Code";
         GlEntry."Dimension Set ID" := Control.GetDefaultDimID2(GenJournalLine."Shortcut Dimension 1 Code", GenJournalLine."Shortcut Dimension 2 Code",
-                GenJournalLine."Shortcut Dimension 3 Code", GenJournalLine."Shortcut Dimension 4 Code", GenJournalLine."Shortcut Dimension 5 Code");
+                GenJournalLine."Shortcut Dimension 3 Code", GenJournalLine."Shortcut Dimension 4 Code", GenJournalLine."Shortcut Dimension 5 Code", CompanyName);
         GLEntry."SalesPerson Code" := GenJournalLine."Salespers./Purch. Code";
         if GenJournalLine."Nº Albar n" <> '' THEN
             GLEntry."Tax Area Code" := GenJournalLine."Nº Albar n";
@@ -1279,7 +1279,7 @@ codeunit 50015 ControldeEventosCodeunits
     // end;
 #pragma warning disable AL0432
 
-    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Sales-Post", 'OnBeforePostSalesLines', '', false, false)]
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Sales-Post", OnBeforePostSalesLines, '', false, false)]
     local procedure OnBeforePostSalesLines(var SalesHeader: Record "Sales Header"; var TempSalesLineGlobal: Record "Sales Line" temporary; var TempVATAmountLine: Record "VAT Amount Line" temporary)
     begin
 #pragma warning restore AL0432
@@ -1533,8 +1533,77 @@ codeunit 50015 ControldeEventosCodeunits
 #pragma warning restore AL0432 // TODO: - Invoice Posting Buffer codunit 825
 #endif
 #endif
-    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Purch.-Post", 'OnBeforePostPurchLine', '', false, false)]
-    local procedure OnRunOnBeforePostPurchLine(var PurchLine: Record "Purchase Line"; var PurchHeader: Record "Purchase Header")
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Purch. Post Invoice Events", OnBeforePostLines, '', false, false)]
+    local procedure OnBeforeFillInvoicePostBuffer(PurchHeader: Record "Purchase Header"; var TempInvoicePostingBuffer: Record "Invoice Posting Buffer" temporary)
+
+
+    var
+        SelesDesgl: Record "Purch. Rcpt. Line";
+        SalesDesglLCY: Record "Purch. Rcpt. Line";
+        GenPostingSetup: Record "General Posting Setup";
+        //SalesPostPrepayments: Codeunit "Purch.-Post Prepayments";
+        AdjAmount: Decimal;
+        TotalVAT: Decimal;
+        TotalVATACY: Decimal;
+        TotalAmount: Decimal;
+        TotalAmountACY: Decimal;
+        AmtToDefer: Decimal;
+        AmtToDeferACY: Decimal;
+        TotalVATBase: Decimal;
+        TotalVATBaseACY: Decimal;
+        DeferralAccount: Code[20];
+        SalesAccount: Code[20];
+        InvDiscAccount: code[20];
+        LineDiscAccount: code[20];
+        InvoiceDiscountPosting: Boolean;
+        LineDiscountPosting: Boolean;
+        FalineNo: Integer;
+        Liines: Record "Purchase Line";
+        TempInvoiceBuffer: Record "Invoice Posting Buffer" temporary;
+    begin
+        if PurchHeader."Empresa Factura" = '' Then exit;
+        if Not PurchHeader.ContabilizaInter then exit;
+
+        with PurchHeader do begin
+            SelesDesgl.SETRANGE(SelesDesgl."Document No.", "Posting No.");
+            if SelesDesgl.FINDFIRST THEN begin
+                tempInvoicePostingBuffer.DeleteAll();
+                REPEAT
+                    SalesDesglLCY := SelesDesgl;
+                    if ("Document Type" IN ["Document Type"::"Return Order", "Document Type"::"Credit Memo"]) THEN BEGIN
+                        SelesDesgl."Line Amount" := -SelesDesgl."Line Amount";
+                        SelesDesgl.Amount := -SelesDesgl.Amount;
+                        SelesDesgl."VAT Base Amount" := -SelesDesgl."VAT Base Amount";
+                        //SelesDesgl."VAT Difference" := -SelesDesgl."VAT Difference";
+                        SelesDesgl."Amount Including VAT" := -SelesDesgl."Amount Including VAT";
+                        SelesDesgl."Line Discount Amount" := -SelesDesgl."Line Discount Amount";
+                        //SelesDesgl."Inv. Discount Amount" := -SelesDesgl."Inv. Discount Amount";
+                        //SelesDesgl."Pmt. Disc. Given Amount" := -SelesDesgl."Pmt. Disc. Given Amount";
+                        SalesDesglLCY."Line Amount" := -SalesDesglLCY."Line Amount";
+                        SalesDesglLCY.Amount := -SalesDesglLCY.Amount;
+                        SalesDesglLCY."VAT Base Amount" := -SalesDesglLCY."VAT Base Amount";
+                        //SalesDesglLCY."VAT Difference" := -SalesDesglLCY."VAT Difference";
+                        SalesDesglLCY."Amount Including VAT" := -SalesDesglLCY."Amount Including VAT";
+                        SalesDesglLCY."Line Discount Amount" := -SalesDesglLCY."Line Discount Amount";
+                        //SalesDesglLCY."Inv. Discount Amount" := -SalesDesglLCY."Inv. Discount Amount";
+                        //SalesDesglLCY."Pmt. Disc. Given Amount" := -SalesDesglLCY."Pmt. Disc. Given Amount";
+
+                    END;
+                    ContabAlb.FillInvPostingBufferDesglCompraNew(SelesDesgl, SalesDesglLCY, TempInvoicePostingBuffer, PurchHeader, FalineNo, TempInvoiceBuffer);
+                UNTIL SelesDesgl.NEXT = 0;
+                TempInvoiceBuffer.Reset();
+                if TempInvoiceBuffer.FINDset THEN
+                    REPEAT
+                        TempInvoicePostingBuffer := TempInvoiceBuffer;
+                        TempInvoicePostingBuffer.Insert();
+                    UNTIL TempInvoiceBuffer.NEXT = 0;
+            end;
+
+        end;
+    end;
+
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Purch.-Post", OnRunOnAfterCalcVATAmountLines, '', false, false)]
+    local procedure OnRunOnAfterCalcVATAmountLines(var PurchaseHeader: Record "Purchase Header"; var TempPurchLineGlobal: Record "Purchase Line" temporary; var TempVATAmountLine: Record "VAT Amount Line" temporary)
     var
         Liines: Record "Purchase Line";
         ImpV: decimal;
@@ -1542,14 +1611,14 @@ codeunit 50015 ControldeEventosCodeunits
         FechaV: Date;
         FechaC: Date;
     begin
-        If PurchHeader."Document Type" = PurchHeader."Document Type"::Invoice Then begin
-            If Not ImporteProv(PurchHeader, Impv, ImpC) Then Error(StrSubstNo('Compruebe los importes venta %1 compra %2', Impv, ImpC));
-            If Not FechaProv(PurchHeader, Fechav, FechaC) Then Error(StrSubstNo('Compruebe las fechas venta %1 compra %2', Format(FechaV, 0, '<Day,2>/<Month,2>/<Year>'), Format(FechaC, 0, '<Day,2>/<Month,2>/<Year>')));
-            PurchHeader.TestField("VAT Registration No.");
+        If PurchaseHeader."Document Type" = PurchaseHeader."Document Type"::Invoice Then begin
+            If Not ImporteProv(PurchaseHeader, Impv, ImpC) Then Error(StrSubstNo('Compruebe los importes venta %1 compra %2', Impv, ImpC));
+            If Not FechaProv(PurchaseHeader, Fechav, FechaC) Then Error(StrSubstNo('Compruebe las fechas venta %1 compra %2', Format(FechaV, 0, '<Day,2>/<Month,2>/<Year>'), Format(FechaC, 0, '<Day,2>/<Month,2>/<Year>')));
+            PurchaseHeader.TestField("VAT Registration No.");
         end;
-        if PurchHeader."Empresa Factura" <> '' Then begin
-            if PurchHeader.ContabilizaInter then
-                ContabAlb.DesglosarCompra(PurchHeader);
+        if PurchaseHeader."Empresa Factura" <> '' Then begin
+            if PurchaseHeader.ContabilizaInter then
+                ContabAlb.DesglosarCompra(PurchaseHeader);
         end;
     end;
 
@@ -2100,7 +2169,8 @@ codeunit 50015 ControldeEventosCodeunits
         END else begin
             if PurchRcptHeader.GET(PurchLine."Receipt No.") Then
                 if Not ContabAlb.TestActivosAlb(PurchRcptHeader) Then
-                    error(NoContab, PurchLine."Receipt No.");
+                    if PurchRcptHeader."No." <> '' then
+                        error(NoContab, PurchLine."Receipt No.");
         end;
         if ContabAlb.CompruebaDevolución(PurchLine."Return Shipment No.", PurchaseHeader) THEN BEGIN
             Vendor.GET(PurchLine."Pay-to Vendor No.");
@@ -2109,7 +2179,8 @@ codeunit 50015 ControldeEventosCodeunits
         END else begin
             if PurchShptHeader.GET(PurchLine."Return Shipment No.") then
                 if Not ContabAlb.TestActivosShp(PurchShptHeader) then
-                    error(DevolNotConta, PurchLine."Return Shipment No.");
+                    if PurchShptHeader."No." <> '' then
+                        error(DevolNotConta, PurchLine."Return Shipment No.");
         end;
     end;
 
@@ -2631,10 +2702,12 @@ codeunit 50015 ControldeEventosCodeunits
 
     #endregion Codeunit7000
     #region Codeunit10765
-    [EventSubscriber(ObjectType::Codeunit, 10765, 'OnRunOnBeforeSalesInvoiceHeaderModify', '', false, false)]
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Sales Invoice Header - Edit", OnRunOnBeforeSalesInvoiceHeaderModify, '', false, false)]
     local procedure OnRunOnBeforeSalesInvoiceHeaderModify(var SalesInvoiceHeader: Record "Sales Invoice Header"; FromSalesInvoiceHeader: Record "Sales Invoice Header")
     begin
         SalesInvoiceHeader."Posting Description" := FromSalesInvoiceHeader."Posting Description";
+        SalesInvoiceHeader."Due Date" := FromSalesInvoiceHeader."Due Date";
+        SalesInvoiceHeader."Prepayment Invoice" := FromSalesInvoiceHeader."Prepayment Invoice";
     end;
     #endregion Codeunit10765
 

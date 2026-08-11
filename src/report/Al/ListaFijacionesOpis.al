@@ -70,7 +70,7 @@ Report 50056 "Lista Fijaciones OPIs Semanal"
                 column(NProyecto; "Nº Proyecto") { }
                 column(NombreComercial; "Nombre Comercial") { }
                 column(RetirarCampana; false) { }
-                column(Observaciones; Fijar) { }
+                column(Observaciones; Observaciones) { }
                 column(GuardarOTirar; 'TIRAR') { }
                 column(DebugOrdenCount; DebugOrdenCount) { }
                 column(DebugOrdenMsg; 'Planificaciones procesadas') { }

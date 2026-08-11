@@ -1041,7 +1041,7 @@ page 50010 "Panorama"
                     Desglose.MODIFYALL(Desglose."Nombre Esquema", CurrentSchedName);
                     COMMIT;
                     Desglose.FindFirst();
-                    Page.RUN(50049, Desglose);
+                    Page.RUN(50017, Desglose);
                 end;
             }
             action(PreviousColumn)

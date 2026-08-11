@@ -47,6 +47,10 @@ page 50048 "Planificar Fijación"
                     ApplicationArea = All;
                     ToolTip = 'Suma de la cantidad de soportes del tipo elegido en las líneas de planificación del proyecto.';
                 }
+                field(Observaciones; Rec.Observaciones)
+                {
+                    ApplicationArea = All;
+                }
             }
         }
     }

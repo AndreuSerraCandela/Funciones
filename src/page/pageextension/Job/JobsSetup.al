@@ -25,6 +25,11 @@ pageextension 80150 JobsSetup extends "Jobs Setup"
                     applicationArea = All;
                 }
                 field("Crear Factura Interempresas"; Rec."Crear Factura Interempresas") { ApplicationArea = All; }
+                field("Sincronizar Cto. Interempresa"; Rec."Sincronizar Cto. Interempresa")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'Activa la sincronización del contrato destino al firmar y permite lanzarla manualmente desde el contrato.';
+                }
                 field("Cód. Proyecto Genérico"; Rec."Cód. Proyecto Genérico") { ApplicationArea = All; }
                 field("Tarifa manual prensa"; Rec."Tarifa manual prensa") { ApplicationArea = All; }
                 field("Tarifa manual radio"; Rec."Tarifa manual radio") { ApplicationArea = All; }
@@ -46,6 +51,11 @@ pageextension 80150 JobsSetup extends "Jobs Setup"
                 field("Cliente Varios"; Rec."Cliente Varios") { ApplicationArea = All; }
                 field("No Comprobar Recursos"; Rec."No Comprobar Recursos") { ApplicationArea = All; }
                 field("Nuevo sistema producción"; Rec."Nuevo sistema producción") { ApplicationArea = All; }
+                field("Asignación Prod. Automática"; Rec."Asignación Prod. Automática")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'Si está activado, las producciones relacionadas se asignan automáticamente en proyectos mixtos según tipo de recurso. En proyectos solo de producción se mantiene la asignación manual.';
+                }
 
             }
             group(Cláusulas)

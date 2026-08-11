@@ -245,13 +245,15 @@ report 50019 "Copiar presupuesto"
 
                 end;
                 Resource.MODIFY;
-            end else begin
+                end else begin
                 If Resource."Recurso Agrupado" = false then begin
                     lin.Description := Resource.Name;
 
                 end;
             end;
         end;
+        // La validación de "No." recalcula este campo, hay que recuperar el valor del presupuesto origen
+        Lin."Imprmir en Contrato/Factura" := DesdeLin."Imprmir en Contrato/Factura";
         Lin.MODIFY;
 
         CLEAR(rTask);

@@ -32,6 +32,11 @@ page 50046 "Elige Proyecto"
 
                 trigger OnAction()
                 BEGIN
+                    PrepararEmpresaProyectoSoloProduccion();
+                    if Empresa <> COMPANYNAME then
+                        Error(
+                            'El proyecto debe pertenecer a la empresa %1, que es la empresa del recurso de producción %2.',
+                            Empresa, Rec."No.");
                     Actual := TRUE;
                     Proyecto := Rec."Job No.";
                 END;
@@ -44,6 +49,7 @@ page 50046 "Elige Proyecto"
                 trigger OnAction()
                 BEGIN
                     Actual := FALSE;
+                    PrepararEmpresaProyectoSoloProduccion();
                     MESSAGE('Elija Proyecto');
                     // {if rJob."No."='' THEN BEGIN
                     // //  rJob.SETRANGE(rJob."Creation Date",010115D,311215D);
@@ -52,6 +58,8 @@ page 50046 "Elige Proyecto"
                     // END;
                     // rJob.GET(rJob."No.");
                     // rJob.SETRANGE(rJob."Bill-to Customer No.",rJob."Bill-to Customer No."); }
+                    rJob.RESET;
+                    rJob.CHANGECOMPANY(Empresa);
                     if Page.RUNMODAL(0, rJob) = ACTION::LookupOK THEN
                         Proyecto := rJob."No.";
                 END;
@@ -84,6 +92,8 @@ page 50046 "Elige Proyecto"
                     If Contrato.Get(Contrato."Document Type"::Order, Job."Nº Contrato") then
                         If Contrato.Estado = Contrato.Estado::Firmado THEN
                             ERROR('No se puede eliminar una producción de un contrato firmado');
+                    PrepararEmpresaProyectoSoloProduccion();
+                    ValidarProyectoEnEmpresa();
                     Rec.BorrarecursosRelacionados(Rec."Line No.", Rec."Job No.");
                     MESSAGE('Elija las líneas y pulse el boton seleccionar');
                     COMMIT;
@@ -94,6 +104,7 @@ page 50046 "Elige Proyecto"
                     If Empresa <> COMPANYNAME THEN
                         rRes.Testfield(rRes."Nº En Empresa origen");
                     r1003.SETRANGE(r1003."Job No.", Proyecto);
+                    AplicarFiltroFechasProduccion(r1003);
                     if Actual THEN
                         r1003.SETFILTER(r1003."Line No.", '<>%1', Rec."Line No.");
                     CLEAR(fList);
@@ -190,6 +201,8 @@ page 50046 "Elige Proyecto"
                     fList: Page 1007;
                     rProduOtra: Record "Produccines Relacionadas";
                 BEGIN
+                    PrepararEmpresaProyectoSoloProduccion();
+                    ValidarProyectoEnEmpresa();
                     MESSAGE('Elija las líneas y pulse el boton seleccionar');
                     COMMIT;
                     if Empresa <> COMPANYNAME THEN
@@ -200,6 +213,7 @@ page 50046 "Elige Proyecto"
                     r1003.RESET;
 
                     r1003.SETRANGE(r1003."Job No.", Proyecto);
+                    AplicarFiltroFechasProduccion(r1003);
                     if Actual THEN
                         r1003.SETFILTER(r1003."Line No.", '<>%1', Rec."Line No.");
                     CLEAR(fList);
@@ -311,24 +325,27 @@ page 50046 "Elige Proyecto"
                 trigger OnAction()
                 VAR
                     rEmp: Record 2000000006;
+                    Control: Codeunit ControlProcesos;
                 BEGIN
                     Actual := FALSE;
-                    MESSAGE('Elija empresa');
-                    if PAGE.RUNMODAL(Page::Companies, rEmp) = ACTION::LookupOK THEN BEGIN
+                    if Control.EsProyectoSoloProduccion(Rec."Job No.") then begin
+                        PrepararEmpresaProyectoSoloProduccion();
+                        if Empresa = COMPANYNAME then
+                            Error(
+                                'El recurso de producción %1 pertenece a la empresa actual. Use "Otro Proyecto".',
+                                Rec."No.");
+                    end else begin
+                        MESSAGE('Elija empresa');
+                        if PAGE.RUNMODAL(Page::Companies, rEmp) <> ACTION::LookupOK then
+                            exit;
                         Empresa := rEmp.Name;
-                        MESSAGE('Elija Proyecto');
-                        // {if rJob."No."='' THEN BEGIN
-                        // //  rJob.SETRANGE(rJob."Creation Date",010115D,311215D);
-                        // rJob.FINDFIRST;
-                        // rJob.SETRANGE(rJob."Creation Date");
-                        // END;
-                        // rJob.GET(rJob."No.");
-                        // rJob.SETRANGE(rJob."Bill-to Customer No.",rJob."Bill-to Customer No."); }
-                        rJob.CHANGECOMPANY(Empresa);
-                        if Page.RUNMODAL(0, rJob) = ACTION::LookupOK THEN
-                            Proyecto := rJob."No.";
+                    end;
 
-                    END;
+                    MESSAGE('Elija Proyecto');
+                    rJob.RESET;
+                    rJob.CHANGECOMPANY(Empresa);
+                    if Page.RUNMODAL(0, rJob) = ACTION::LookupOK THEN
+                        Proyecto := rJob."No.";
                 END;
             }
         }
@@ -377,5 +394,59 @@ page 50046 "Elige Proyecto"
         if Proyecto < Rec."Job No." then
             Actual := FALSE;
         Empresa := tEmpresa;
+    end;
+
+    local procedure PrepararEmpresaProyectoSoloProduccion()
+    var
+        Control: Codeunit ControlProcesos;
+        RecursoProduccion: Record Resource;
+    begin
+        if not Control.EsProyectoSoloProduccion(Rec."Job No.") then
+            exit;
+
+        if not RecursoProduccion.Get(Rec."No.") then
+            Error('No se encuentra el recurso de producción %1 en la empresa %2.', Rec."No.", COMPANYNAME);
+
+        Empresa := COMPANYNAME;
+        if RecursoProduccion."Empresa Origen" <> '' then
+            Empresa := RecursoProduccion."Empresa Origen";
+    end;
+
+    local procedure ValidarProyectoEnEmpresa()
+    var
+        Control: Codeunit ControlProcesos;
+        ProyectoSeleccionado: Record Job;
+    begin
+        if not Control.EsProyectoSoloProduccion(Rec."Job No.") then
+            exit;
+
+        ProyectoSeleccionado.CHANGECOMPANY(Empresa);
+        if not ProyectoSeleccionado.Get(Proyecto) then
+            Error(
+                'El proyecto %1 no existe en la empresa %2, que es la empresa del recurso de producción %3.',
+                Proyecto, Empresa, Rec."No.");
+    end;
+
+    local procedure AplicarFiltroFechasProduccion(var LineaProyecto: Record "Job Planning Line")
+    var
+        Control: Codeunit ControlProcesos;
+        FechaDesde: Date;
+        FechaHasta: Date;
+    begin
+        if not Control.EsProyectoSoloProduccion(Rec."Job No.") then
+            exit;
+        if Rec."Planning Date" = 0D then
+            exit;
+
+        FechaDesde := CalcDate('<-7D>', Rec."Planning Date");
+        if Rec."Fecha Final" = 0D then
+            FechaHasta := CalcDate('<+7D>', Rec."Planning Date")
+        else
+            FechaHasta := CalcDate('<+7D>', Rec."Fecha Final");
+
+        // El periodo del recurso debe solaparse con el de producción,
+        // admitiendo una semana de margen a cada lado.
+        LineaProyecto.SetFilter("Planning Date", '<=%1', FechaHasta);
+        LineaProyecto.SetFilter("Fecha Final", '>=%1', FechaDesde);
     end;
 }

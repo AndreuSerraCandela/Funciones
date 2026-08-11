@@ -42,7 +42,7 @@ Codeunit 50014 ContabAlb
         glNada: Label 'NADA';
         glUnion: Label 'UNION AGRICOLA Y TURISTICA, SL';
         glUATI: Label 'UATI';
-        gDTotalliDiasReservas: array[100] of Integer;
+        gDTotalliDiasReservas: array[500] of Integer;
         glSinReserva: Label 'No hay reservas en el proyecto %1 para las fechas %2 %3 y el recurso %4';
         SinReservaNingunPeriodo: Label 'No hay reservas en el proyecto %1 con estos filtros: %2';
         glPedidoSinContrato: Label 'No el posible facturar por términos \';
@@ -531,7 +531,7 @@ Codeunit 50014 ContabAlb
         TempInvoiceLineBuffer."Global Dimension 4 Code" := pPurchRcptLine."Shortcut Dimension 4 Code";
         TempInvoiceLineBuffer."Global Dimension 5 Code" := pPurchRcptLine."Shortcut Dimension 5 Code";
         TempInvoiceLineBuffer."Dimension Set ID" := lcControldeProcesos.GetDefaultDimID2(pPurchRcptLine."Shortcut Dimension 1 Code", pPurchRcptLine."Shortcut Dimension 2 Code",
-        pPurchRcptLine."Shortcut Dimension 3 Code", pPurchRcptLine."Shortcut Dimension 4 Code", pPurchRcptLine."Shortcut Dimension 5 Code");
+        pPurchRcptLine."Shortcut Dimension 3 Code", pPurchRcptLine."Shortcut Dimension 4 Code", pPurchRcptLine."Shortcut Dimension 5 Code", CompanyName);
         TempInvoiceLineBuffer."Job No." := pPurchRcptLine."Job No.";
         TempInvoiceLineBuffer.Amount := ROUND(lCurrExchRate.ExchangeAmtFCYToLCY(pPurchRcptHeader."Posting Date",
           pPurchRcptHeader."Currency Code", pPurchRcptLine."Qty. Rcd. Not Invoiced" * pPurchRcptLine."Unit Cost", pPurchRcptHeader."Currency Factor"));
@@ -540,6 +540,104 @@ Codeunit 50014 ContabAlb
 
         // END;
     END;
+
+    procedure FillInvPostingBufferDesglCompraNew(
+    pPurchRcptLine: Record "Purch. Rcpt. Line";
+    pPurchRcptLineACY: Record "Purch. Rcpt. Line";
+    var pInvoicePostingBuffer: Record "Invoice Posting Buffer";
+    var pPurchaseHeader: Record "Purchase Header";
+    var piFALineNo: Integer;
+    var InvoicePostingBuffer: Record "Invoice Posting Buffer")
+    var
+        lPurchSetup: Record "Purchases & Payables Setup";
+        lcControldeProcesos: Codeunit ControlProcesos;
+    begin
+        lPurchSetup.Get();
+        if pPurchRcptLine.Quantity = 0 then
+            exit;
+        if (pPurchRcptLine."Gen. Bus. Posting Group" <> gGenPostingSetup."Gen. Bus. Posting Group") or
+           (pPurchRcptLine."Gen. Prod. Posting Group" <> gGenPostingSetup."Gen. Prod. Posting Group")
+        then
+            gGenPostingSetup.Get(pPurchRcptLine."Gen. Bus. Posting Group", pPurchRcptLine."Gen. Prod. Posting Group");
+        Clear(pInvoicePostingBuffer);
+        pInvoicePostingBuffer.Type := pPurchRcptLine.Type;
+        pInvoicePostingBuffer.Agrupado := pPurchRcptLine."Recurso Agrupado";
+        if (pPurchRcptLine.Type = pPurchRcptLine.Type::"G/L Account") or
+           (pPurchRcptLine.Type = pPurchRcptLine.Type::"Fixed Asset")
+        then
+            pInvoicePostingBuffer."G/L Account" := pPurchRcptLine."No."
+        else
+            if pPurchaseHeader."Document Type" in [pPurchaseHeader."Document Type"::"Return Order",
+                                                  pPurchaseHeader."Document Type"::"Credit Memo"] then begin
+                gGenPostingSetup.TestField("Purch. Credit Memo Account");
+                pInvoicePostingBuffer."G/L Account" := gGenPostingSetup."Purch. Credit Memo Account";
+            end else begin
+                gGenPostingSetup.TestField("Purch. Account");
+                pInvoicePostingBuffer."G/L Account" := gGenPostingSetup."Purch. Account";
+            end;
+        pInvoicePostingBuffer."System-Created Entry" := true;
+        pInvoicePostingBuffer."Gen. Bus. Posting Group" := pPurchRcptLine."Gen. Bus. Posting Group";
+        pInvoicePostingBuffer."Gen. Prod. Posting Group" := pPurchRcptLine."Gen. Prod. Posting Group";
+        pInvoicePostingBuffer."VAT Bus. Posting Group" := pPurchRcptLine."VAT Bus. Posting Group";
+        pInvoicePostingBuffer."VAT Prod. Posting Group" := pPurchRcptLine."VAT Prod. Posting Group";
+        pInvoicePostingBuffer."VAT Calculation Type" := pPurchRcptLine."VAT Calculation Type";
+        // Dimensiones del albarán (lo importante para producción)
+        pInvoicePostingBuffer."Global Dimension 1 Code" := pPurchRcptLine."Shortcut Dimension 1 Code";
+        pInvoicePostingBuffer."Global Dimension 2 Code" := pPurchRcptLine."Shortcut Dimension 2 Code";
+        pInvoicePostingBuffer."Global Dimension 3 Code" := pPurchRcptLine."Shortcut Dimension 3 Code";
+        pInvoicePostingBuffer."Global Dimension 4 Code" := pPurchRcptLine."Shortcut Dimension 4 Code";
+        pInvoicePostingBuffer."Global Dimension 5 Code" := pPurchRcptLine."Shortcut Dimension 5 Code";
+        pInvoicePostingBuffer."Dimension Set ID" :=
+            lcControldeProcesos.GetDefaultDimID2(
+                pPurchRcptLine."Shortcut Dimension 1 Code",
+                pPurchRcptLine."Shortcut Dimension 2 Code",
+                pPurchRcptLine."Shortcut Dimension 3 Code",
+                pPurchRcptLine."Shortcut Dimension 4 Code",
+                pPurchRcptLine."Shortcut Dimension 5 Code",
+                CompanyName);
+        if pPurchaseHeader."Nº Contrato" <> '' then
+            pInvoicePostingBuffer."Nº Contrato" := pPurchaseHeader."Nº Contrato";
+        if pPurchaseHeader."Nº Proyecto" = '' then
+            pInvoicePostingBuffer."Job No." := pPurchRcptLine."Job No."
+        else
+            pInvoicePostingBuffer."Job No." := pPurchaseHeader."Nº Proyecto";
+        pInvoicePostingBuffer.Amount := pPurchRcptLine.Amount;
+        pInvoicePostingBuffer."VAT Base Amount" := pPurchRcptLine.Amount;
+        pInvoicePostingBuffer."VAT Amount" := pPurchRcptLine."Amount Including VAT" - pPurchRcptLine.Amount;
+        pInvoicePostingBuffer."Amount (ACY)" := pPurchRcptLineACY.Amount;
+        pInvoicePostingBuffer."VAT Base Amount (ACY)" := pPurchRcptLineACY.Amount;
+        pInvoicePostingBuffer."VAT Amount (ACY)" := pPurchRcptLineACY."Amount Including VAT" - pPurchRcptLineACY.Amount;
+        pInvoicePostingBuffer."VAT Difference" := 0;
+        pInvoicePostingBuffer."VAT %" := pPurchRcptLine."VAT %";
+        if pPurchRcptLine.Type = pPurchRcptLine.Type::"Fixed Asset" then begin
+            pInvoicePostingBuffer."FA Posting Date" := pPurchRcptLine."FA Posting Date";
+            pInvoicePostingBuffer."Depreciation Book Code" := pPurchRcptLine."Depreciation Book Code";
+            pInvoicePostingBuffer."Depr. until FA Posting Date" := pPurchRcptLine."Depr. until FA Posting Date";
+            pInvoicePostingBuffer."Duplicate in Depreciation Book" := pPurchRcptLine."Duplicate in Depreciation Book";
+            pInvoicePostingBuffer."Use Duplication List" := pPurchRcptLine."Use Duplication List";
+        end;
+        // if lPurchSetup."Post Invoice Discount" then begin
+        //     pInvoicePostingBuffer.Amount += pPurchRcptLine."Inv. Discount Amount";
+        //     pInvoicePostingBuffer."Inv. Discount Amount" := pPurchRcptLine."Inv. Discount Amount";
+        //     pInvoicePostingBuffer."Amount (ACY)" += pPurchRcptLineACY."Inv. Discount Amount";
+        //     pInvoicePostingBuffer."Inv. Discount Amt. (ACY)" := pPurchRcptLineACY."Inv. Discount Amount";
+        //     if (pPurchRcptLine."Inv. Discount Amount" <> 0) or (pPurchRcptLineACY."Inv. Discount Amount" <> 0) then begin
+        //         gGenPostingSetup.TestField("Purch. Inv. Disc. Account");
+        //         pInvoicePostingBuffer."Inv. Discount Account" := gGenPostingSetup."Purch. Inv. Disc. Account";
+        //     end;
+        // end;
+        if lPurchSetup."Post Line Discount" then begin
+            pInvoicePostingBuffer.Amount += pPurchRcptLine."Line Discount Amount";
+            pInvoicePostingBuffer."Line Discount Amount" := pPurchRcptLine."Line Discount Amount";
+            pInvoicePostingBuffer."Amount (ACY)" += pPurchRcptLineACY."Line Discount Amount";
+            pInvoicePostingBuffer."Line Discount Amt. (ACY)" := pPurchRcptLineACY."Line Discount Amount";
+            if (pPurchRcptLine."Line Discount Amount" <> 0) or (pPurchRcptLineACY."Line Discount Amount" <> 0) then begin
+                gGenPostingSetup.TestField("Purch. Line Disc. Account");
+                pInvoicePostingBuffer."Line Discount Account" := gGenPostingSetup."Purch. Line Disc. Account";
+            end;
+        end;
+        UpdInvPostingBuldFFeProduccionesgloNew(pInvoicePostingBuffer, piFALineNo, InvoicePostingBuffer);
+    end;
 
     /// <summary>
     /// RungcGenJnlPostLine.
@@ -765,7 +863,7 @@ Codeunit 50014 ContabAlb
                             if lResource."Gen. Prod. Posting Group" <> '' Then
                                 lSalesInvoiceLineTMPt."Gen. Prod. Posting Group" := lResource."Gen. Prod. Posting Group";
                             lSalesInvoiceLineTMPt."Dimension Set ID" := lclcControldeProcesos.GetDefaultDimID2(lResource."Global Dimension 1 Code", lResource."Global Dimension 2 Code",
-                                lResource."Global Dimension 3 Code", lResource."Global Dimension 4 Code", lResource."Global Dimension 5 Code");
+                                lResource."Global Dimension 3 Code", lResource."Global Dimension 4 Code", lResource."Global Dimension 5 Code", CompanyName);
                             lSalesInvoiceLineTMPt."Recurso agrupado" := lbAgrupado;
                             lSalesInvoiceLineTMPt.INSERT;
                             liLinea := liLinea + 10000;
@@ -796,7 +894,7 @@ Codeunit 50014 ContabAlb
                             if lResource."Gen. Prod. Posting Group" <> '' Then
                                 lSalesInvoiceLineTMPt."Gen. Prod. Posting Group" := lResource."Gen. Prod. Posting Group";
                             lSalesInvoiceLineTMPt."Dimension Set ID" := lclcControldeProcesos.GetDefaultDimID2(lResource."Global Dimension 1 Code", lResource."Global Dimension 2 Code",
-                                lResource."Global Dimension 3 Code", lResource."Global Dimension 4 Code", lResource."Global Dimension 5 Code");
+                                lResource."Global Dimension 3 Code", lResource."Global Dimension 4 Code", lResource."Global Dimension 5 Code", CompanyName);
                         end;
                         if lSalesInvoiceLineTMPt.INSERT THEN;
                         liLinea := liLinea + 10000;
@@ -2147,7 +2245,7 @@ Codeunit 50014 ContabAlb
         pInvoicePostingBuffer."Global Dimension 4 Code" := pSalesShptLine."Shortcut Dimension 4 Code";
         pInvoicePostingBuffer."Global Dimension 5 Code" := pSalesShptLine."Shortcut Dimension 5 Code";
         pInvoicePostingBuffer."Dimension Set ID" := lcControldeProcesos.GetDefaultDimID2(pSalesShptLine."Shortcut Dimension 1 Code", pSalesShptLine."Shortcut Dimension 2 Code",
-        pSalesShptLine."Shortcut Dimension 3 Code", pSalesShptLine."Shortcut Dimension 4 Code", pSalesShptLine."Shortcut Dimension 5 Code");
+        pSalesShptLine."Shortcut Dimension 3 Code", pSalesShptLine."Shortcut Dimension 4 Code", pSalesShptLine."Shortcut Dimension 5 Code", CompanyName);
         if pSalesHeader."Nº Proyecto" = '' THEN
             pInvoicePostingBuffer."Job No." := pSalesShptLine."Job No."
         else
@@ -2455,7 +2553,7 @@ Codeunit 50014 ContabAlb
                     lDimSetEntryTMP.Insert();
                 end;
             until lDimBufTMP.Next = 0;
-            liNewDimSetID := GetDimensionSetID(lDimSetEntryTMP);
+            liNewDimSetID := GetDimensionSetID(lDimSetEntryTMP, CompanyName);
         end;
         exit(liNewDimSetID);
     end;
@@ -2465,10 +2563,11 @@ Codeunit 50014 ContabAlb
     /// </summary>
     /// <param name="DimSetEntry2">VAR Record "Dimension Set Entry".</param>
     /// <returns>Return value of type Integer.</returns>
-    procedure GetDimensionSetID(var pDimSetEntry2: Record "Dimension Set Entry"): Integer
+    procedure GetDimensionSetID(var pDimSetEntry2: Record "Dimension Set Entry"; Empresa: Text): Integer
     var
         lDimSetEntry: Record "Dimension Set Entry";
     begin
+        lDimSetEntry.ChangeCompany(Empresa);
         exit(lDimSetEntry.GetDimensionSetID(pDimSetEntry2));
     end;
 
@@ -6420,7 +6519,7 @@ Codeunit 50014 ContabAlb
             TempBuffer."Global Dimension 4 Code" := pPurchRcptLine."Shortcut Dimension 4 Code";
             TempBuffer."Global Dimension 5 Code" := pPurchRcptLine."Shortcut Dimension 5 Code";
             TempBuffer."Dimension Set ID" := lcContoldeProcesos.GetDefaultDimID2(pPurchRcptLine."Shortcut Dimension 1 Code", pPurchRcptLine."Shortcut Dimension 2 Code",
-                                        pPurchRcptLine."Shortcut Dimension 3 Code", pPurchRcptLine."Shortcut Dimension 4 Code", pPurchRcptLine."Shortcut Dimension 5 Code");
+                                        pPurchRcptLine."Shortcut Dimension 3 Code", pPurchRcptLine."Shortcut Dimension 4 Code", pPurchRcptLine."Shortcut Dimension 5 Code", CompanyName);
 
             TempBuffer."Job No." := "Job No.";
             if COMPANYNAME in [glUnion, glUATI] THEN
@@ -7035,7 +7134,7 @@ Codeunit 50014 ContabAlb
                         if lPurchaseLineArtchTMP."Shortcut Dimension 5 Code" <> '' Then
                             lPurchaseLineArch.VALIDATE("Shortcut Dimension 5 Code", lPurchaseLineArtchTMP."Shortcut Dimension 5 Code");
                         lPurchaseLineArch."Dimension Set ID" := lcContoldeProcesos.GetDefaultDimID2(lPurchaseLineArch."Shortcut Dimension 1 Code", lPurchaseLineArch."Shortcut Dimension 2 Code",
-                                       lPurchaseLineArch."Shortcut Dimension 3 Code", lPurchaseLineArch."Shortcut Dimension 4 Code", lPurchaseLineArch."Shortcut Dimension 5 Code");
+                                       lPurchaseLineArch."Shortcut Dimension 3 Code", lPurchaseLineArch."Shortcut Dimension 4 Code", lPurchaseLineArch."Shortcut Dimension 5 Code", CompanyName);
                         lPurchaseLineArch.INSERT;
                     END;
                 END;
@@ -7105,7 +7204,7 @@ Codeunit 50014 ContabAlb
                     lPurchRecptLine."Shortcut Dimension 4 Code" := lDimDef."Dimension Value Code";
                 END;
                 lPurchRecptLine."Dimension Set ID" := lcContolProcesos.GetDefaultDimID2(lPurchRecptLine."Shortcut Dimension 1 Code", lPurchRecptLine."Shortcut Dimension 2 Code",
-                lPurchRecptLine."Shortcut Dimension 3 Code", lPurchRecptLine."Shortcut Dimension 4 Code", lPurchRecptLine."Shortcut Dimension 5 Code");
+                lPurchRecptLine."Shortcut Dimension 3 Code", lPurchRecptLine."Shortcut Dimension 4 Code", lPurchRecptLine."Shortcut Dimension 5 Code", CompanyName);
                 lPurchRecptLine.Modify();
             UNTIL lPurchRecptLine.NEXT = 0;
         lGlEntry.SETCURRENTKEY(lGlEntry."Document No.");
@@ -7157,7 +7256,7 @@ Codeunit 50014 ContabAlb
                     lPurchRecptLine."Shortcut Dimension 4 Code" := lDimDef."Dimension Value Code";
                 END;
                 lPurchRecptLine."Dimension Set ID" := lcContoldeProcesos.GetDefaultDimID2(lPurchRecptLine."Shortcut Dimension 1 Code", lPurchRecptLine."Shortcut Dimension 2 Code",
-                lPurchRecptLine."Shortcut Dimension 3 Code", lPurchRecptLine."Shortcut Dimension 4 Code", lPurchRecptLine."Shortcut Dimension 5 Code");
+                lPurchRecptLine."Shortcut Dimension 3 Code", lPurchRecptLine."Shortcut Dimension 4 Code", lPurchRecptLine."Shortcut Dimension 5 Code", CompanyName);
                 lPurchRecptLine.Modify();
             UNTIL lPurchRecptLine.NEXT = 0;
         lGlEntry.SETCURRENTKEY(lGlEntry."Document No.");
@@ -7224,7 +7323,7 @@ Codeunit 50014 ContabAlb
             TempBuffer."Global Dimension 4 Code" := "Shortcut Dimension 4 Code";
             TempBuffer."Global Dimension 5 Code" := "Shortcut Dimension 5 Code";
             TempBuffer."Dimension Set ID" := lcContoldeProcesos.GetDefaultDimID2("Shortcut Dimension 1 Code", "Shortcut Dimension 2 Code",
-                "Shortcut Dimension 3 Code", "Shortcut Dimension 4 Code", "Shortcut Dimension 5 Code");
+                "Shortcut Dimension 3 Code", "Shortcut Dimension 4 Code", "Shortcut Dimension 5 Code", CompanyName);
             TempBuffer."Job No." := "Job No.";
             if COMPANYNAME in [glUnion, glUATI] THEN
                 lDAmount := (Quantity * "Direct Unit Cost") * (1 - "Line Discount %" / 100)
@@ -8398,7 +8497,7 @@ Codeunit 50014 ContabAlb
             pCProdPostingGr := lpCProdPostingGr;
         "pbRecAgrupado" := pbAgrupado;
         piDimensionSetID := lcControldeProcesos.GetDefaultDimID2(pResource."Global Dimension 1 Code", pResource."Global Dimension 2 Code",
-        pResource."Global Dimension 3 Code", pResource."Global Dimension 4 Code", pResource."Global Dimension 5 Code");
+        pResource."Global Dimension 3 Code", pResource."Global Dimension 4 Code", pResource."Global Dimension 5 Code", CompanyName);
     end;
 
 
@@ -8417,7 +8516,7 @@ Codeunit 50014 ContabAlb
 
         exit(
         lcControldeProcesos.GetDefaultDimID2(
-            pCSctArray[1], pCSctArray[2], pCSctArray[3], pCSctArray[4], pCSctArray[5]));
+            pCSctArray[1], pCSctArray[2], pCSctArray[3], pCSctArray[4], pCSctArray[5], CompanyName));
     end;
 
     Procedure Produccion(Var pSalesInvoiceLineTMp: Record "Sales Invoice Line" temporary;
@@ -8444,6 +8543,7 @@ Codeunit 50014 ContabAlb
         rRel: Record "Relación Grupos";
         liNumeroLineaProd: Integer;
         lTotalDiasReservas: Integer;
+        RegeneracionAutomaticaRealizada: Boolean;
 
 
     begin
@@ -8466,6 +8566,19 @@ Codeunit 50014 ContabAlb
                     ltCompany := COMPANYNAME;
                     lCJobNo := pCJobNo;
                 END;
+                if not RegeneracionAutomaticaRealizada then
+                    if pResource.GET(pSalesInvoiceLineTMP."No.") then
+                        if pResource.Producción then begin
+                            // En cada facturación se reconstruye la asignación automática desde
+                            // las reservas actuales. Los proyectos solo producción se omiten
+                            // dentro de AsignarProduccionAutomatica y conservan su asignación manual.
+                            if pCJobNo <> '' then
+                                lcControldeProcesos.AsignarProduccionAutomatica(pCJobNo, true)
+                            else
+                                if lCJobNo <> '' then
+                                    lcControldeProcesos.AsignarProduccionAutomatica(lCJobNo, true);
+                            RegeneracionAutomaticaRealizada := true;
+                        end;
                 if lCJobNo = '' THEN
                     lProduccionesRelacionadas.SETRANGE(lProduccionesRelacionadas."Job No.", 'KKDLVC')
                 ELSE
@@ -8860,7 +8973,7 @@ Codeunit 50014 ContabAlb
                         if pResource."Gen. Prod. Posting Group" <> '' Then
                             pSalesInvoiceLineTMP2."Gen. Prod. Posting Group" := pResource."Gen. Prod. Posting Group";
                         pSalesInvoiceLineTMP2."Dimension Set ID" := lcControldeProcesos.GetDefaultDimID2(pResource."Global Dimension 1 Code", pResource."Global Dimension 2 Code",
-                          pResource."Global Dimension 3 Code", pResource."Global Dimension 4 Code", pResource."Global Dimension 5 Code");
+                          pResource."Global Dimension 3 Code", pResource."Global Dimension 4 Code", pResource."Global Dimension 5 Code", CompanyName);
                     end;
                     if NOT pSalesInvoiceLineTMP2.INSERT THEN
                         REPEAT

@@ -688,6 +688,14 @@ codeunit 50003 ControldeEventos
         end;
     end;
 
+    [EventSubscriber(ObjectType::Page, Page::"Posted Sales Invoice - Update", OnAfterRecordIsChanged, '', false, false)]
+    local procedure OnAfterRecordIsChanged(var SalesInvoiceHeader: Record "Sales Invoice Header"; xSalesInvoiceHeader: Record "Sales Invoice Header"; var RecordIsChanged: Boolean)
+    begin
+        RecordIsChanged := RecordIsChanged or (SalesInvoiceHeader."Due Date" <> xSalesInvoiceHeader."Due Date");
+        RecordIsChanged := RecordIsChanged or (SalesInvoiceHeader."Posting Description" <> xSalesInvoiceHeader."Posting Description");
+        RecordIsChanged := RecordIsChanged or (SalesInvoiceHeader."Prepayment Invoice" <> xSalesInvoiceHeader."Prepayment Invoice");
+    end;
+
 
 
 }

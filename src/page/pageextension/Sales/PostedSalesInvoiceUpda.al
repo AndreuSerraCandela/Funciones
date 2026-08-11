@@ -1,7 +1,7 @@
 /// <summary>
 /// PageExtension ModDatosFactura (ID 80108) extends Page 10765.
 /// </summary>
-pageextension 80108 ModDatosFactura extends 10765
+pageextension 80108 ModDatosFactura extends "Posted Sales Invoice - Update"
 {
     layout
     {
@@ -11,19 +11,32 @@ pageextension 80108 ModDatosFactura extends 10765
             {
                 Caption = 'Texto Factura';
                 ApplicationArea = All;
+
             }
-            field("Due Date"; Rec."Due Date")
+            field("Due Date"; DueDate)
             {
                 Caption = 'Fecha Vencimiento';
                 ApplicationArea = All;
                 Editable = true;
                 trigger OnValidate()
-                vaR
+                var
                     Control: Codeunit ControlProcesos;
                 begin
-                    Control.CambiarVto(Rec, Rec."Due Date");
+                    Control.CambiarVto(Rec, DueDate);
                 end;
+
+            }
+            field("Prepayment Invoice"; Rec."Prepayment Invoice")
+            {
+                ApplicationArea = All;
             }
         }
     }
+    var
+        DueDate: Date;
+
+    trigger OnOpenPage()
+    begin
+        DueDate := Rec."Due Date";
+    end;
 }

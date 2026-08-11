@@ -741,6 +741,28 @@ pageextension 80111 "JobKuara" extends "Job Card"
                     Control.Produccion(rDet);
                 END;
             }
+            action("Asignar Producción Automática")
+            {
+                Image = AssemblyBOM;
+                ApplicationArea = all;
+                Caption = 'Asignar Producción Automática';
+                ToolTip = 'Crea las producciones relacionadas a partir de las reservas del proyecto, según el tipo de recurso de cada producción.';
+                trigger OnAction()
+                Var
+                    JobsSetup: Record "Jobs Setup";
+                    Control: Codeunit "ControlProcesos";
+                    Creadas: Integer;
+                BEGIN
+                    JobsSetup.Get();
+                    if not JobsSetup."Asignación Prod. Automática" then
+                        Error('Debe activar "Asignación de producción automática" en la configuración de proyectos.');
+                    Creadas := Control.AsignarProduccionAutomatica(Rec."No.", true);
+                    if Creadas = 0 then
+                        Message('No se ha creado ninguna relación de producción nueva en el proyecto %1.', Rec."No.")
+                    else
+                        Message('Se han creado %1 relaciones de producción en el proyecto %2.', Creadas, Rec."No.");
+                END;
+            }
             action("Crear Linea Producción")
             {
                 ApplicationArea = All;
@@ -1208,6 +1230,7 @@ pageextension 80111 "JobKuara" extends "Job Card"
                                     // Establecer fechas de inicio y fin desde el proyecto
                                     JobPlanningLine."Planning Date" := Rec."Starting Date";
                                     JobPlanningLine."Fecha Final" := Rec."Ending Date";
+                                    JobPlanningLine."Crear pedidos" := JobPlanningLine."Crear pedidos"::"No crear pedido";
 
                                     // Insertar la línea
                                     if JobPlanningLine.Insert() then

@@ -1353,6 +1353,164 @@ page 50007 "Plazos recursos Matrix"
         End;
     END;
 
+    /// <summary>
+    /// Devuelve en listas los recursos filtrados y las campañas de tres columnas de la matriz.
+    /// </summary>
+    procedure CargaDatosImpresion(
+        var NumRecursos: List of [Text];
+        var Nombres: List of [Text];
+        var Referencias: List of [Text];
+        var Campanas1: List of [Text];
+        var Campanas2: List of [Text];
+        var Campanas3: List of [Text];
+        var Colores: List of [Integer];
+        Col1: Integer;
+        Col2: Integer;
+        Col3: Integer)
+    var
+        Res: Record Resource;
+        Campana2: Text;
+        Campana3: Text;
+        Color: Integer;
+    begin
+        Clear(NumRecursos);
+        Clear(Nombres);
+        Clear(Referencias);
+        Clear(Campanas1);
+        Clear(Campanas2);
+        Clear(Campanas3);
+        Clear(Colores);
+        Res.CopyFilters(Rec);
+        Res.SetCurrentKey("Clave orden");
+        if not Res.FindSet() then
+            exit;
+        repeat
+            Campana2 := CampanaPeriodo(Res."No.", MatrixRecords[Col2]."Period Start", MatrixRecords[Col2]."Period End");
+            Campana3 := CampanaPeriodo(Res."No.", MatrixRecords[Col3]."Period Start", MatrixRecords[Col3]."Period End");
+            Color := 0;
+            if Uppercase(Campana3) <> Uppercase(Campana2) then
+                if Campana3 = '' then
+                    Color := 2
+                else
+                    Color := 1;
+            NumRecursos.Add(Res."No.");
+            Nombres.Add(Res.Name);
+            Referencias.Add(Res."Name 2");
+            Campanas1.Add(CampanaPeriodo(Res."No.", MatrixRecords[Col1]."Period Start", MatrixRecords[Col1]."Period End"));
+            Campanas2.Add(Campana2);
+            Campanas3.Add(Campana3);
+            Colores.Add(Color);
+        until Res.Next() = 0;
+    end;
+
+    /// <summary>
+    /// Devuelve el rango de fechas efectivo de una columna, ya ajustado al día de la semana filtrado.
+    /// </summary>
+    procedure FechasColumna(Col: Integer; var pDesde: Date; var pHasta: Date)
+    begin
+        pDesde := MatrixRecords[Col]."Period Start";
+        pHasta := MatrixRecords[Col]."Period End";
+        AjustaDiaSemana(pDesde, pHasta);
+    end;
+
+    local procedure CampanaPeriodo(RecNo: Code[20]; Desde: Date; Hasta: Date): Text
+    var
+        Diario: Record "Diario Reserva";
+        Proyecto: Record 167;
+        Contratos: Record "Sales Header";
+        Proyectos: Record "Standard Text" temporary;
+        Nombres: Text;
+    begin
+        AjustaDiaSemana(Desde, Hasta);
+        Diario.SetCurrentKey("Nº Recurso", Fecha);
+        Diario.SetRange("Nº Recurso", RecNo);
+        Diario.SetRange(Fecha, Desde, Hasta);
+        if Contrato <> Contrato::Todos then begin
+            if Diario.FindSet() then
+                repeat
+                    Contratos.SetRange("Nº Proyecto", Diario."Nº Proyecto");
+                    if not Contratos.FindFirst() then
+                        Contratos.Init();
+                    case Contrato of
+                        Contrato::Anulado:
+                            if Contratos."Estado Contrato" = Contratos."Estado Contrato"::Anulado then
+                                Diario.Mark(true);
+                        Contrato::Modificado:
+                            if Contratos."Estado Contrato" = Contratos."Estado Contrato"::Modificado then
+                                Diario.Mark(true);
+                        Contrato::Cancelado:
+                            if Contratos."Estado Contrato" = Contratos."Estado Contrato"::Cancelado then
+                                Diario.Mark(true);
+                        Contrato::"Con Contrato":
+                            if Contratos."Estado Contrato" in [Contratos."Estado Contrato"::Firmado, Contratos."Estado Contrato"::"Pendiente de Firma", Contratos."Estado Contrato"::"Sin Montar"] then
+                                Diario.Mark(true);
+                        Contrato::Firmado:
+                            if Contratos."Estado Contrato" = Contratos."Estado Contrato"::Firmado then
+                                Diario.Mark(true);
+                        Contrato::"Pendiente de Firma":
+                            if Contratos."Estado Contrato" = Contratos."Estado Contrato"::"Pendiente de Firma" then
+                                Diario.Mark(true);
+                        Contrato::"Sin Contrato":
+                            if Contratos."No." <> '' then
+                                Diario.Mark(true);
+                        Contrato::"Sin Montar":
+                            if Contratos."Estado Contrato" = Contratos."Estado Contrato"::"Sin Montar" then
+                                Diario.Mark(true);
+                    end;
+                until Diario.Next() = 0;
+            Diario.MarkedOnly(true);
+        end;
+
+        if Diario.FindSet() then
+            repeat
+                if not Proyecto.Get(Diario."Nº Proyecto") then
+                    Proyecto.Init();
+                Proyectos.SetRange(Code, Proyecto."No.");
+                if not Proyectos.FindFirst() then begin
+                    Proyectos.Init();
+                    Proyectos.Code := Proyecto."No.";
+                    Proyectos.Insert();
+                    if Nombres = '' then
+                        Nombres := Proyecto.Description
+                    else
+                        Nombres := Nombres + ' / ' + Proyecto.Description;
+                end;
+            until Diario.Next() = 0;
+        exit(Nombres);
+    end;
+
+    local procedure AjustaDiaSemana(var Desde: Date; var Hasta: Date)
+    begin
+        if Lunes then begin
+            Desde := DWY2Date(1, Date2DWY(Desde, 2), Date2DWY(Desde, 3));
+            Hasta := CalcDate('6D', Desde);
+        end;
+        if Martes then begin
+            Desde := DWY2Date(2, Date2DWY(Desde, 2), Date2DWY(Desde, 3));
+            Hasta := CalcDate('6D', Desde);
+        end;
+        if Miercoles then begin
+            Desde := DWY2Date(3, Date2DWY(Desde, 2), Date2DWY(Desde, 3));
+            Hasta := CalcDate('6D', Desde);
+        end;
+        if Jueves then begin
+            Desde := DWY2Date(4, Date2DWY(Desde, 2), Date2DWY(Desde, 3));
+            Hasta := CalcDate('6D', Desde);
+        end;
+        if Viernes then begin
+            Desde := DWY2Date(5, Date2DWY(Desde, 2), Date2DWY(Desde, 3));
+            Hasta := CalcDate('6D', Desde);
+        end;
+        if Sabado then begin
+            Desde := DWY2Date(6, Date2DWY(Desde, 2), Date2DWY(Desde, 3));
+            Hasta := CalcDate('6D', Desde);
+        end;
+        if Domingo then begin
+            Desde := DWY2Date(7, Date2DWY(Desde, 2), Date2DWY(Desde, 3));
+            Hasta := CalcDate('6D', Desde);
+        end;
+    end;
+
     procedure SeleccionaColumnas(Var Columnas: Record "Standard Text" temporary)
     var
         i: Integer;

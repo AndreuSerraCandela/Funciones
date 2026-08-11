@@ -459,18 +459,44 @@ page 50006 "Plazos recursos reservados"
             action(Imprimir)
             {
                 ApplicationArea = All;
-                Visible = false;
+                Caption = 'Imprimir 3 columnas';
+                ToolTip = 'Imprime las tres primeras columnas del conjunto actual con los filtros aplicados.';
                 Image = Print;
+                Promoted = true;
+                PromotedIsBig = true;
+                PromotedCategory = Process;
                 trigger OnAction()
                 var
-                    Columnas: Record "Standard Text" temporary;
+                    Informe: Report "Plazos Recursos Pdf";
+                    NumRecursos: List of [Text];
+                    Nombres: List of [Text];
+                    Referencias: List of [Text];
+                    Campanas1: List of [Text];
+                    Campanas2: List of [Text];
+                    Campanas3: List of [Text];
+                    Colores: List of [Integer];
+                    Titulos: array[3] of Text;
+                    Rangos: array[3] of Text;
+                    FDesde: Date;
+                    FHasta: Date;
+                    i: Integer;
                 begin
-                    CurrPage.Matrix.Page.SeleccionaColumnas(columnas);
-                    CurrPage.Matrix.Page.SetSelectionFilter(columnas);
-                    If Columnas.Count > 3 then Error('No se pueden imprimir más de 3 columnas');
+                    if CurrSetLength < 3 then
+                        Error('Se necesitan al menos 3 columnas en el conjunto actual.');
+                    CurrPage.Matrix.Page.CargaDatosImpresion(
+                        NumRecursos, Nombres, Referencias, Campanas1, Campanas2, Campanas3, Colores, 1, 2, 3);
+                    if NumRecursos.Count() = 0 then
+                        Error('No hay recursos que imprimir con los filtros actuales.');
+                    for i := 1 to 3 do begin
+                        Titulos[i] := MatrixColumnCaptions[i];
+                        CurrPage.Matrix.Page.FechasColumna(i, FDesde, FHasta);
+                        Rangos[i] := Format(FDesde, 0, '<Day,2>/<Month,2>') + ' - ' + Format(FHasta, 0, '<Day,2>/<Month,2>');
+                    end;
+                    Informe.CargaDatos(
+                        NumRecursos, Nombres, Referencias, Campanas1, Campanas2, Campanas3, Colores,
+                        Titulos, Rangos, DescripcionFiltros());
+                    Informe.Run();
                 end;
-
-
             }
         }
     }
@@ -640,6 +666,28 @@ page 50006 "Plazos recursos reservados"
     BEGIN
         rRecurs := rRec;
     END;
+
+    local procedure DescripcionFiltros(): Text
+    var
+        Texto: Text;
+    begin
+        Texto := 'Ver por: ' + Format(PeriodType) + ' | Contrato: ' + Format(Contratos);
+        if Tipus <> '' then
+            Texto += ' | Tipo: ' + Tipus;
+        if Familia <> '' then
+            Texto += ' | Familia: ' + Familia;
+        if Fzona <> '' then
+            Texto += ' | Zona: ' + Fzona;
+        if FDzona <> '' then
+            Texto += ' | Dim. zona: ' + FDzona;
+        if Desde <> 0D then
+            Texto += ' | Desde: ' + Format(Desde);
+        if Hasta <> 0D then
+            Texto += ' | Hasta: ' + Format(Hasta);
+        if Activos then
+            Texto += ' | Solo activos';
+        exit(Texto);
+    end;
 
 
 

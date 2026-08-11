@@ -1108,7 +1108,7 @@ codeunit 50019 ControlProcesos
     /// <param name="GlobalDim4Code">VAR Code[20].</param>
     /// <param name="GlobalDim5Code">VAR Code[20].</param>
     /// <returns>Return value of type Integer.</returns>
-    procedure GetDefaultDimID2(GlobalDim1Code: Code[20]; GlobalDim2Code: Code[20]; GlobalDim3Code: Code[20]; GlobalDim4Code: Code[20]; GlobalDim5Code: Code[20]): Integer
+    procedure GetDefaultDimID2(GlobalDim1Code: Code[20]; GlobalDim2Code: Code[20]; GlobalDim3Code: Code[20]; GlobalDim4Code: Code[20]; GlobalDim5Code: Code[20]; Empresa: Text): Integer
     var
         DimVal: Record "Dimension Value";
         TempDimSetEntry: Record "Dimension Set Entry" temporary;
@@ -1146,7 +1146,7 @@ codeunit 50019 ControlProcesos
             TempDimSetEntry."Dimension Value ID" := DimVal."Dimension Value ID";
             TempDimSetEntry.Insert();
         end;
-        exit(Control.GetDimensionSetID(TempDimSetEntry));
+        exit(Control.GetDimensionSetID(TempDimSetEntry, Empresa));
     end;
 
     internal procedure TraspasaDimensiones(var Rec: Record "Purch. Inv. Header")
@@ -1169,7 +1169,7 @@ codeunit 50019 ControlProcesos
             rDim.FINDFIRST;
             r121."Shortcut Dimension 4 Code" := rDim."Dimension Value Code";
             r121."Dimension Set ID" := GetDefaultDimID2(r121."Shortcut Dimension 1 Code", r121."Shortcut Dimension 2 Code",
-            r121."Shortcut Dimension 3 Code", r121."Shortcut Dimension 4 Code", r121."Shortcut Dimension 5 Code");
+            r121."Shortcut Dimension 3 Code", r121."Shortcut Dimension 4 Code", r121."Shortcut Dimension 5 Code", CompanyName);
             r121.Modify();
         UNTIL r121.NEXT = 0;
         r17.SETCURRENTKEY(r17."Document No.");
@@ -2484,11 +2484,15 @@ VAR TempVATAmountLineRemainder: Record "VAT Amount Line" temporary);
 
     end;
 
-    internal procedure CambiarVto(var Rec: Record "Sales Invoice Header"; NewDueDate: Date)
+    internal procedure CambiarVto(Rec: Record "Sales Invoice Header"; Duedate: Date)
     begin
-        Rec."Due Date" := NewDueDate;
+        Rec."Due Date" := Duedate;
         Rec.Modify();
     end;
+
+
+
+
 
     local procedure CreateCarteraDoc(Var PstDoc: Record "Posted Cartera Doc.")
     var
@@ -3100,6 +3104,7 @@ VAR TempVATAmountLineRemainder: Record "VAT Amount Line" temporary);
                 rJobPl."Job Task No." := Rec."Job Task No.";
                 rJobPl."Line No." := Linea;
                 rJobPl."Planning Date" := Rec."Planning Date";
+                rJobPl."Fecha Final" := Rec."Fecha Final";
                 rJobPl."Document No." := Rec."Document No.";
                 rJobPl.Type := Rec.Type;
                 rJobPl."No." := rRes."No.";
@@ -4032,6 +4037,376 @@ VAR TempVATAmountLineRemainder: Record "VAT Amount Line" temporary);
         RCHeadlinesUserData."Role Center Page ID" := Page::"Medios Role Center";
         RCHeadlinesUserData."User workdate" := WorkDate();
         RCHeadlinesUserData.Insert(true);
+    end;
+
+    /// <summary>
+    /// Asigna automáticamente producciones relacionadas en un proyecto si Jobs Setup lo permite.
+    /// En proyectos solo de producción no hace nada (asignación manual).
+    /// </summary>
+    /// <returns>Número de relaciones creadas.</returns>
+    procedure AsignarProduccionAutomatica(JobNo: Code[20]): Integer
+    begin
+        // Llamada desde procesos (venta/compra): no borra lo existente.
+        exit(AsignarProduccionAutomatica(JobNo, false));
+    end;
+
+    /// <summary>
+    /// Asigna automáticamente producciones relacionadas en un proyecto si Jobs Setup lo permite.
+    /// </summary>
+    /// <param name="Borrar">Si es cierto, borra las relaciones existentes antes de regenerarlas
+    /// (solo al lanzarlo manualmente desde el proyecto).</param>
+    /// <returns>Número de relaciones creadas.</returns>
+    procedure AsignarProduccionAutomatica(JobNo: Code[20]; Borrar: Boolean): Integer
+    var
+        LineaProd: Record "Job Planning Line";
+        Resource: Record Resource;
+        JobsSetup: Record "Jobs Setup";
+        Creadas: Integer;
+    begin
+        if JobNo = '' then
+            exit(0);
+        JobsSetup.ChangeCompany('Malla Publicidad');
+        if not JobsSetup.Get() then
+            exit(0);
+        if not JobsSetup."Asignación Prod. Automática" then
+            exit(0);
+        LineaProd.SetRange("Job No.", JobNo);
+        LineaProd.SetRange(Type, LineaProd.Type::Resource);
+        if not LineaProd.FindSet() then
+            exit(0);
+        repeat
+            if Resource.Get(LineaProd."No.") then
+                if Resource.Producción then
+                    Creadas += AsignarProduccionAutomaticaLinea(LineaProd, Borrar);
+        until LineaProd.Next() = 0;
+        exit(Creadas);
+    end;
+
+    /// <summary>
+    /// Asigna automáticamente una línea de producción a los recursos reservados del mismo tipo.
+    /// Respeta Jobs Setup y no actúa en proyectos solo de producción.
+    /// </summary>
+    /// <returns>Número de relaciones creadas.</returns>
+    procedure AsignarProduccionAutomaticaLinea(var LineaProd: Record "Job Planning Line"): Integer
+    begin
+        // Llamada desde procesos (venta/compra): no borra lo existente.
+        exit(AsignarProduccionAutomaticaLinea(LineaProd, false));
+    end;
+
+    /// <summary>
+    /// Asigna automáticamente una línea de producción a los recursos reservados del mismo tipo.
+    /// Respeta Jobs Setup y no actúa en proyectos solo de producción.
+    /// </summary>
+    /// <param name="Borrar">Si es cierto, borra las relaciones existentes de la línea antes de
+    /// regenerarlas (solo al lanzarlo manualmente desde el proyecto).</param>
+    /// <returns>Número de relaciones creadas.</returns>
+    procedure AsignarProduccionAutomaticaLinea(var LineaProd: Record "Job Planning Line"; Borrar: Boolean): Integer
+    var
+        ResourceProd: Record Resource;
+        Reserva: Record Reserva;
+        JobsSetup: Record "Jobs Setup";
+        TipoSoporteProd: Code[20];
+        Creadas: Integer;
+        EmpresaReservas: Text;
+        ProyectoReservas: Code[20];
+    begin
+        JobsSetup.ChangeCompany('Malla Publicidad');
+        if not JobsSetup.Get() then
+            exit(0);
+        if not JobsSetup."Asignación Prod. Automática" then
+            exit(0);
+        if LineaProd."Job No." = '' then
+            exit(0);
+        if LineaProd.Type <> LineaProd.Type::Resource then
+            exit(0);
+        if not ResourceProd.Get(LineaProd."No.") then
+            exit(0);
+        if not ResourceProd.Producción then
+            exit(0);
+
+        ResolverProyectoReservas(LineaProd, ResourceProd, EmpresaReservas, ProyectoReservas);
+        if EsProyectoSoloProduccionEmpresa(ProyectoReservas, EmpresaReservas) then
+            exit(0);
+
+        TipoSoporteProd := TipoSoporteDeProduccion(ResourceProd);
+        Reserva.ChangeCompany(EmpresaReservas);
+        Reserva.SetRange("Nº Proyecto", ProyectoReservas);
+        Reserva.SetRange("Tipo Recurso", TipoSoporteProd);
+        if not Reserva.FindSet() then
+            Error(
+                'No hay reservas para el tipo de recurso %1, en el proyecto %2 de la empresa %3.',
+                TipoSoporteProd, ProyectoReservas, EmpresaReservas);
+
+        if Borrar then
+            BorrarRelacionesProduccionLinea(LineaProd, EmpresaReservas, ProyectoReservas);
+        repeat
+            if InsertarRelacionProduccionReserva(LineaProd, Reserva, EmpresaReservas) then
+                Creadas += 1;
+        until Reserva.Next() = 0;
+
+        exit(Creadas);
+    end;
+
+    /// <summary>
+    /// True si el proyecto no tiene recursos destinatarios (soportes / agrupados), solo líneas de producción.
+    /// </summary>
+    procedure EsProyectoSoloProduccion(JobNo: Code[20]): Boolean
+    begin
+        exit(EsProyectoSoloProduccionEmpresa(JobNo, CompanyName));
+    end;
+
+    local procedure EsProyectoSoloProduccionEmpresa(JobNo: Code[20]; Empresa: Text): Boolean
+    var
+        Linea: Record "Job Planning Line";
+        Resource: Record Resource;
+        HayDestino: Boolean;
+        HayProduccion: Boolean;
+    begin
+        if Empresa <> CompanyName then begin
+            Linea.ChangeCompany(Empresa);
+            Resource.ChangeCompany(Empresa);
+        end;
+        Linea.SetRange("Job No.", JobNo);
+        Linea.SetRange(Type, Linea.Type::Resource);
+        if Linea.FindSet() then
+            repeat
+                if Resource.Get(Linea."No.") then
+                    if Resource.Producción then
+                        HayProduccion := true
+                    else
+                        HayDestino := true;
+            until (Linea.Next() = 0) or HayDestino;
+
+        
+
+        exit(HayProduccion and not HayDestino);
+    end;
+
+    local procedure ResolverProyectoReservas(
+        LineaProd: Record "Job Planning Line";
+        ResourceProd: Record Resource;
+        var EmpresaReservas: Text;
+        var ProyectoReservas: Code[20])
+    var
+        ProyectoDestino: Record Job;
+    begin
+        EmpresaReservas := CompanyName;
+        ProyectoReservas := LineaProd."Job No.";
+        if (ResourceProd."Empresa Origen" = '') or (ResourceProd."Empresa Origen" = CompanyName) then
+            exit;
+
+        EmpresaReservas := ResourceProd."Empresa Origen";
+        ProyectoDestino.ChangeCompany(EmpresaReservas);
+        ProyectoDestino.SetRange("Proyecto en empresa Origen", LineaProd."Job No.");
+        ProyectoDestino.SetRange("Empresa Origen", CompanyName);
+        if not ProyectoDestino.FindFirst() then
+            Error(
+                'No se ha encontrado en la empresa %1 el proyecto relacionado con el proyecto %2 de la empresa %3.',
+                EmpresaReservas, LineaProd."Job No.", CompanyName);
+        ProyectoReservas := ProyectoDestino."No.";
+    end;
+
+    local procedure TipoSoporteDeProduccion(ResourceProd: Record Resource): Code[20]
+    var
+        ProdConfig: Record "Recursos de Producción";
+        ResourceOrig: Record Resource;
+    begin
+        ResourceOrig := ResourceProd;
+        if ResourceOrig."Empresa Origen" <> '' then begin
+            ResourceOrig.ChangeCompany(ResourceOrig."Empresa Origen");
+            if not ResourceOrig.Get(ResourceProd."Nº En Empresa origen") then
+                ResourceOrig := ResourceProd;
+        end;
+
+        ProdConfig.SetRange("Recurso No.", ResourceOrig."No.");
+        if ProdConfig.FindFirst() then
+            exit(ProdConfig."Tipo de Soporte");
+
+        if ResourceProd."Empresa Origen" <> '' then begin
+            ProdConfig.ChangeCompany(ResourceProd."Empresa Origen");
+            ProdConfig.SetRange("Recurso No.", ResourceOrig."No.");
+            if ProdConfig.FindFirst() then
+                exit(ProdConfig."Tipo de Soporte");
+        end;
+
+        exit(ResourceProd."Tipo Recurso");
+    end;
+
+    local procedure InsertarRelacionProduccionReserva(
+        LineaProd: Record "Job Planning Line";
+        Reserva: Record Reserva;
+        EmpresaReservas: Text): Boolean
+    var
+        Relacion: Record "Produccines Relacionadas";
+        ResourceDest: Record Resource;
+        NoReserva: Integer;
+        RecursoDestino: Code[20];
+        CreadaActual: Boolean;
+        CreadaOtraEmpresa: Boolean;
+    begin
+        // Siempre al recurso reservado, nunca al recurso agrupado de la reserva.
+        // "Line No.2" guarda el nº de reserva: es único y admite reservas sin línea de proyecto.
+        RecursoDestino := Reserva."Nº Recurso";
+        NoReserva := Reserva."Nº Reserva";
+
+        ResourceDest.ChangeCompany(EmpresaReservas);
+        if ResourceDest.Get(RecursoDestino) then
+            if ResourceDest."Recurso Agrupado" then
+                exit(false);
+
+        if not Relacion.Get(
+            LineaProd."Line No.", LineaProd."Job No.",
+            NoReserva, Reserva."Nº Proyecto")
+        then begin
+            Relacion.Init();
+            Relacion."Line No." := LineaProd."Line No.";
+            Relacion."Job No." := LineaProd."Job No.";
+            Relacion."No." := LineaProd."No.";
+            Relacion."Line No.2" := NoReserva;
+            Relacion."Job No.2" := Reserva."Nº Proyecto";
+            Relacion."No.2" := RecursoDestino;
+            Relacion.Type := MapTipoPresupuesto(LineaProd.Type);
+            Relacion.Type2 := Relacion.Type2::Recurso;
+            Relacion.Description := LineaProd.Description;
+            ResourceDest.ChangeCompany(EmpresaReservas);
+            if ResourceDest.Get(RecursoDestino) then
+                Relacion."Description 2" := ResourceDest.Name
+            else
+                Relacion."Description 2" := Reserva.Descripción;
+            Relacion.Empresa := EmpresaReservas;
+            // El reflejo interempresa se crea de forma explícita más abajo.
+            CreadaActual := Relacion.Insert(false);
+        end;
+
+        if EmpresaReservas <> CompanyName then
+            CreadaOtraEmpresa := InsertarRelacionProduccionEmpresaDestino(
+                LineaProd, Reserva, EmpresaReservas, NoReserva, RecursoDestino);
+
+        exit(CreadaActual or CreadaOtraEmpresa);
+    end;
+
+    /// <summary>
+    /// Elimina las relaciones de producción existentes de la línea, en esta empresa y,
+    /// si procede, en la empresa de las reservas, para regenerarlas desde cero.
+    /// </summary>
+    local procedure BorrarRelacionesProduccionLinea(
+        LineaProd: Record "Job Planning Line";
+        EmpresaReservas: Text;
+        ProyectoReservas: Code[20])
+    var
+        Relacion: Record "Produccines Relacionadas";
+        LineaProdDestino: Record "Job Planning Line";
+    begin
+        Relacion.SetRange("Line No.", LineaProd."Line No.");
+        Relacion.SetRange("Job No.", LineaProd."Job No.");
+        Relacion.DeleteAll(false);
+
+        if EmpresaReservas = CompanyName then
+            exit;
+        if not BuscarLineaProduccionDestino(LineaProd, EmpresaReservas, ProyectoReservas, LineaProdDestino) then
+            exit;
+
+        Relacion.Reset();
+        Relacion.ChangeCompany(EmpresaReservas);
+        Relacion.SetRange("Line No.", LineaProdDestino."Line No.");
+        Relacion.SetRange("Job No.", LineaProdDestino."Job No.");
+        Relacion.DeleteAll(false);
+    end;
+
+    local procedure BuscarLineaProduccionDestino(
+        LineaProdOrigen: Record "Job Planning Line";
+        EmpresaDestino: Text;
+        ProyectoDestino: Code[20];
+        var LineaProdDestino: Record "Job Planning Line"): Boolean
+    var
+        ResourceProdOrigen: Record Resource;
+    begin
+        if not ResourceProdOrigen.Get(LineaProdOrigen."No.") then
+            exit(false);
+        if ResourceProdOrigen."Nº En Empresa origen" = '' then
+            exit(false);
+
+        LineaProdDestino.Reset();
+        LineaProdDestino.ChangeCompany(EmpresaDestino);
+        LineaProdDestino.SetRange("Job No.", ProyectoDestino);
+        LineaProdDestino.SetRange("Linea en Empresa Origen", LineaProdOrigen."Line No.");
+        LineaProdDestino.SetRange("Recurso en Empresa Origen", LineaProdOrigen."No.");
+        if LineaProdDestino.FindFirst() then
+            exit(true);
+
+        LineaProdDestino.SetRange("Linea en Empresa Origen");
+        LineaProdDestino.SetRange("Recurso en Empresa Origen");
+        LineaProdDestino.SetRange(Type, LineaProdDestino.Type::Resource);
+        LineaProdDestino.SetRange("No.", ResourceProdOrigen."Nº En Empresa origen");
+        LineaProdDestino.SetRange("Es Produccion", true);
+        exit(LineaProdDestino.FindFirst());
+    end;
+
+    local procedure InsertarRelacionProduccionEmpresaDestino(
+        LineaProdOrigen: Record "Job Planning Line";
+        ReservaDestino: Record Reserva;
+        EmpresaDestino: Text;
+        NoReserva: Integer;
+        RecursoDestino: Code[20]): Boolean
+    var
+        LineaProdDestino: Record "Job Planning Line";
+        RelacionDestino: Record "Produccines Relacionadas";
+        ResourceDestino: Record Resource;
+    begin
+        if not BuscarLineaProduccionDestino(
+            LineaProdOrigen, EmpresaDestino, ReservaDestino."Nº Proyecto", LineaProdDestino)
+        then
+            Error(
+                'No se encuentra la línea de producción relacionada con la línea %1 del proyecto %2, en el proyecto %3 de la empresa %4.',
+                LineaProdOrigen."Line No.", LineaProdOrigen."Job No.",
+                ReservaDestino."Nº Proyecto", EmpresaDestino);
+
+        RelacionDestino.ChangeCompany(EmpresaDestino);
+        if RelacionDestino.Get(
+            LineaProdDestino."Line No.", LineaProdDestino."Job No.",
+            NoReserva, ReservaDestino."Nº Proyecto")
+        then
+            exit(false);
+
+        RelacionDestino.Init();
+        RelacionDestino."Line No." := LineaProdDestino."Line No.";
+        RelacionDestino."Job No." := LineaProdDestino."Job No.";
+        RelacionDestino."No." := LineaProdDestino."No.";
+        RelacionDestino."Line No.2" := NoReserva;
+        RelacionDestino."Job No.2" := ReservaDestino."Nº Proyecto";
+        RelacionDestino."No.2" := RecursoDestino;
+        RelacionDestino.Type := RelacionDestino.Type::Recurso;
+        RelacionDestino.Type2 := RelacionDestino.Type2::Recurso;
+        RelacionDestino.Description := LineaProdDestino.Description;
+        ResourceDestino.ChangeCompany(EmpresaDestino);
+        if ResourceDestino.Get(RecursoDestino) then
+            RelacionDestino."Description 2" := ResourceDestino.Name
+        else
+            RelacionDestino."Description 2" := ReservaDestino.Descripción;
+        RelacionDestino.Empresa := '';
+        exit(RelacionDestino.Insert(false));
+    end;
+
+    local procedure MapTipoPresupuesto(JobLineType: Enum "Job Planning Line Type"): Enum "Tipo (presupuesto)"
+    var
+        TipoPresupuesto: Enum "Tipo (presupuesto)";
+    begin
+        case JobLineType of
+            JobLineType::Resource:
+                exit(TipoPresupuesto::Recurso);
+            JobLineType::Item:
+                exit(TipoPresupuesto::Producto);
+            JobLineType::"G/L Account":
+                exit(TipoPresupuesto::Cuenta);
+            JobLineType::Text:
+                exit(TipoPresupuesto::Texto);
+            JobLineType::"Activo fijo":
+                exit(TipoPresupuesto::"Activo Fijo");
+            JobLineType::Familia:
+                exit(TipoPresupuesto::Familia);
+            else
+                exit(TipoPresupuesto::Recurso);
+        end;
     end;
 
     local procedure MediosRC_TryGetUserData(var RCHeadlinesUserData: Record "RC Headlines User Data"): Boolean

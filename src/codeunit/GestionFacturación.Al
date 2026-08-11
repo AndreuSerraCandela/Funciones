@@ -620,6 +620,7 @@ codeunit 50001 "Gestion Facturación"
         SerieCode: Code[20];
         wImpPrepagoCoste: Decimal;
         Fra: Record 36;
+        InsertadaLineaInterempresa: Record "IC Partner" temporary;
 
     BEGIN
         //$017 Incluyo parámetro pPositivo.
@@ -711,6 +712,9 @@ codeunit 50001 "Gestion Facturación"
             rTnos."Nº de plazos" := rTnos."Nº de plazos" + 1;
         END;
         //$034(F)
+
+        InsertadaLineaInterempresa.Reset();
+        InsertadaLineaInterempresa.DeleteAll();
 
         FOR i := 1 TO wBucle DO BEGIN
             finestra.UPDATE(3, i);
@@ -1004,7 +1008,7 @@ codeunit 50001 "Gestion Facturación"
             rJobSetup.Get();
             if rJobSetup."Crear Factura Interempresas" Then
                 if rJob.Get(rCab."Nº Proyecto") then
-                    GestionProyecto.CreaFacturaVenta(rJob, rCabFra, rCabFra."Posting Description");
+                    GestionProyecto.CreaFacturaVenta(rJob, rCabFra, rCabFra."Posting Description", InsertadaLineaInterempresa);
         END;
         rCab."Creada su facturación" := TRUE;
         rCab."Facturacion Iniciada" := TRUE;
@@ -1182,6 +1186,7 @@ codeunit 50001 "Gestion Facturación"
         wMsg: Boolean;
         SerieCode: Code[20];
         wImpPrepagoCoste: Decimal;
+        InsertadaLineaInterempresa: Record "IC Partner" temporary;
     BEGIN
         //$017 Incluyo parámetro pPositivo.
 
@@ -1426,7 +1431,7 @@ codeunit 50001 "Gestion Facturación"
         rJobSetup.Get();
         if rJobSetup."Crear Factura Interempresas" Then
             if rJob.Get(rCab."Nº Proyecto") then
-                GestionProyecto.CreaFacturaVenta(rJob, rCabFra, rCabFra."Posting Description");
+                GestionProyecto.CreaFacturaVenta(rJob, rCabFra, rCabFra."Posting Description", InsertadaLineaInterempresa);
         rCab."Creada su facturación" := TRUE;
 
         rCab."Facturacion Iniciada" := TRUE;
@@ -1460,6 +1465,7 @@ codeunit 50001 "Gestion Facturación"
         wMsg: Boolean;
         SerieCode: Code[20];
         wImpPrepagoCoste: Decimal;
+        InsertadaLineaInterempresa: Record "IC Partner" temporary;
     BEGIN
         //$017 Incluyo parámetro pPositivo.
 
@@ -1710,7 +1716,7 @@ codeunit 50001 "Gestion Facturación"
         rJobSetup.Get();
         if rJobSetup."Crear Factura Interempresas" Then
             if rJob.Get(rCab."Nº Proyecto") then
-                GestionProyecto.CreaFacturaVenta(rJob, rCabFra, rCabFra."Posting Description");
+                GestionProyecto.CreaFacturaVenta(rJob, rCabFra, rCabFra."Posting Description", InsertadaLineaInterempresa);
         rCab."Creada su facturación" := TRUE;
 
         rCab."Facturacion Iniciada" := TRUE;
@@ -1744,6 +1750,7 @@ codeunit 50001 "Gestion Facturación"
         //ToDocDim : Record 357;
         SerieCode: Code[20];
         wImpPrepagoCoste: Decimal;
+        InsertadaLineaInterempresa: Record "IC Partner" temporary;
     BEGIN
         //$017 Incluyo parámetro pPositivo.
 
@@ -1904,7 +1911,7 @@ codeunit 50001 "Gestion Facturación"
         rJobSetup.Get();
         if rJobSetup."Crear Factura Interempresas" Then
             if rJob.Get(rCab."Nº Proyecto") then
-                GestionProyecto.CreaFacturaVenta(rJob, rCabFra, rCabFra."Posting Description");
+                GestionProyecto.CreaFacturaVenta(rJob, rCabFra, rCabFra."Posting Description", InsertadaLineaInterempresa);
         rCab."Creada su facturación" := TRUE;
         rCab."Facturacion Iniciada" := TRUE;
         rCab."Tipo Facturacion" := rCab."Tipo Facturacion"::"Por Lineas";

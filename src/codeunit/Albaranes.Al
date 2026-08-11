@@ -692,7 +692,7 @@ codeunit 50012 Albaranes
                 lPurchRcptline."Shortcut Dimension 4 Code" := lResource."Global Dimension 4 Code";
                 lPurchRcptline."Shortcut Dimension 5 Code" := lResource."Global Dimension 5 Code";
                 lPurchRcptline."Dimension Set ID" := gCControl.GetDefaultDimID2(lPurchRcptline."Shortcut Dimension 1 Code", lPurchRcptline."Shortcut Dimension 2 Code",
-                lPurchRcptline."Shortcut Dimension 3 Code", lPurchRcptline."Shortcut Dimension 4 Code", lPurchRcptline."Shortcut Dimension 5 Code");
+                lPurchRcptline."Shortcut Dimension 3 Code", lPurchRcptline."Shortcut Dimension 4 Code", lPurchRcptline."Shortcut Dimension 5 Code", CompanyName);
                 lPurchRcptline.Modify();
                 lGlEntry.SETCURRENTKEY(lGlEntry."Document No.");
                 lGlEntry.SETRANGE(lGlEntry."Document Type", lGlEntry."Document Type"::Receipt);
@@ -718,7 +718,7 @@ codeunit 50012 Albaranes
                 lPurchRcptline."Shortcut Dimension 4 Code" := lResource."Global Dimension 4 Code";
                 lPurchRcptline."Shortcut Dimension 5 Code" := lResource."Global Dimension 5 Code";
                 lPurchRcptline."Dimension Set ID" := gCControl.GetDefaultDimID2(lPurchRcptline."Shortcut Dimension 1 Code", lPurchRcptline."Shortcut Dimension 2 Code",
-                lPurchRcptline."Shortcut Dimension 3 Code", lPurchRcptline."Shortcut Dimension 4 Code", lPurchRcptline."Shortcut Dimension 5 Code");
+                lPurchRcptline."Shortcut Dimension 3 Code", lPurchRcptline."Shortcut Dimension 4 Code", lPurchRcptline."Shortcut Dimension 5 Code", CompanyName);
                 lPurchRcptline.Modify();
                 lGlEntry.SETCURRENTKEY(lGlEntry."Document No.");
                 lGlEntry.SETRANGE(lGlEntry."Document Type", lGlEntry."Document Type"::Receipt);

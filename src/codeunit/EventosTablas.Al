@@ -1478,31 +1478,63 @@ codeunit 50016 ControldeEventosTables
 
     local procedure FirmaContratosEntreEmpresas(var Rec: Record "Sales Header"; Estado: Enum "Estado Contrato")
     var
+        GestionProyectoCu: Codeunit "Gestion Proyecto";
+        JobSetup: Record "Jobs Setup";
         Lines: Record "Sales Line";
         Contratos: Record "Sales Header";
+        ContratoLineas: Record "Sales Line";
         rJob2: Record Job;
+        EmpresasProcesadas: Record Job temporary;
     begin
         if Estado <> Estado::Firmado then exit;
-        Lines.SETRANGE("Document Type", Rec."Document Type");
-        Lines.SETRANGE("Document No.", Rec."No.");
-        if Lines.FIND('-') then begin
+        JobSetup.ChangeCompany('Malla Publicidad');
+        JobSetup.Get();
+
+        GestionProyectoCu.ActualizaEmpresaCompraLineasContrato(Rec);
+
+        if JobSetup."Sincronizar Cto. Interempresa" then
+            GestionProyectoCu.SincronizaContratoInterempresa(Rec);
+
+        Lines.SetRange("Document Type", Rec."Document Type");
+        Lines.SetRange("Document No.", Rec."No.");
+        Lines.SetFilter("Empresa Compra", '<>%1', '');
+        if Lines.FindSet() then
             repeat
-                if Lines."Empresa Compra" <> '' then begin
+                EmpresasProcesadas.Reset();
+                EmpresasProcesadas.SetRange("Bill-to Contact", Lines."Empresa Compra");
+                if EmpresasProcesadas.IsEmpty() then begin
+                    EmpresasProcesadas.Init();
+                    EmpresasProcesadas."No." := CopyStr(Lines."Empresa Compra", 1, 20);
+                    EmpresasProcesadas."Bill-to Contact" := Lines."Empresa Compra";
+                    EmpresasProcesadas.Insert();
+
                     Contratos.ChangeCompany(Lines."Empresa Compra");
-                    rJob2.CHANGECOMPANY(Lines."Empresa Compra");
-                    rJob2.SETCURRENTKEY(rJob2."Proyecto en empresa Origen");
-                    rJob2.SETRANGE(rJob2."Proyecto en empresa Origen", Rec."Nº Proyecto");
-                    if rJob2.FINDFIRST Then begin
+                    rJob2.ChangeCompany(Lines."Empresa Compra");
+                    rJob2.SetCurrentKey("Proyecto en empresa Origen");
+                    rJob2.SetRange("Proyecto en empresa Origen", Rec."Nº Proyecto");
+                    if rJob2.FindFirst() then begin
+                        Contratos.SetRange("Document Type", Contratos."Document Type"::Order);
                         Contratos.SetRange("Nº Proyecto", rJob2."No.");
-                        if Contratos.FindFirst() Then begin
+                        if Contratos.FindFirst() then begin
+                            ContratoLineas.ChangeCompany(Lines."Empresa Compra");
+                            ContratoLineas.SetRange("Document Type", Contratos."Document Type");
+                            ContratoLineas.SetRange("Document No.", Contratos."No.");
+                            ContratoLineas.SetFilter(Type, '<>%1', ContratoLineas.Type::" ");
+                            if ContratoLineas.FindSet() then
+                                repeat
+                                    if ContratoLineas."Precio Tarifa" = 0 then
+                                        Error('La línea %1 del contrato %2 en la empresa %3 no tiene precio de venta.',
+                                            ContratoLineas."Line No.", Contratos."No.", Lines."Empresa Compra");
+                                    if ContratoLineas."Dto. Tarifa" = 0 then
+                                        Error('La línea %1 del contrato %2 en la empresa %3 no tiene %% descuento.',
+                                            ContratoLineas."Line No.", Contratos."No.", Lines."Empresa Compra");
+                                until ContratoLineas.Next() = 0;
                             Contratos.Estado := Estado;
-                            Contratos.MODIFY;
+                            Contratos.Modify();
                         end;
                     end;
-
                 end;
-            until Lines.NEXT = 0;
-        end;
+            until Lines.Next() = 0;
     end;
 
     local procedure FechaRenovacion(NProyecto: Code[20]; var FechaComparacion: Date; FechaEstado: Date)
@@ -1915,7 +1947,7 @@ codeunit 50016 ControldeEventosTables
             GenJournalLine."Shortcut Dimension 5 Code" := "Shortcut Dimension 5 Code";
             GenJournalLine."Dimension Set ID" := Procesos.GetDefaultDimID2(GenJournalLine."Shortcut Dimension 1 Code",
             GenJournalLine."Shortcut Dimension 2 Code", GenJournalLine."Shortcut Dimension 3 Code", GenJournalLine."Shortcut Dimension 4 Code",
-            GenJournalLine."Shortcut Dimension 5 Code");
+            GenJournalLine."Shortcut Dimension 5 Code", CompanyName);
             GenJournalLine."Salespers./Purch. Code" := "Salesperson Code";
 
             //$006(I)
@@ -2596,7 +2628,7 @@ codeunit 50016 ControldeEventosTables
                     JobPlanningLine."Subtipo cabecera" := Job.Subtipo;
                     JobPlanningLine."Dimension Set ID" := Procesos.GetDefaultDimID2(JobPlanningLine."Shortcut Dimension 1 Code",
                     JobPlanningLine."Shortcut Dimension 2 Code", JobPlanningLine."Shortcut Dimension 3 Code",
-                    JobPlanningLine."Shortcut Dimension 4 Code", JobPlanningLine."Shortcut Dimension 5 Code");
+                    JobPlanningLine."Shortcut Dimension 4 Code", JobPlanningLine."Shortcut Dimension 5 Code", CompanyName);
                     If Res."Empresa Origen" <> '' then Tipo.ChangeCompany(Res."Empresa Origen");
                     if not Tipo.Get(Res."Tipo Recurso") Then Tipo.Init();
                     if (Res."Recurso Agrupado" = false) and (Job."Según disponibilidad") And (Tipo."Crea Reservas") Then begin

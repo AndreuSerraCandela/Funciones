@@ -49,6 +49,10 @@ page 50076 "Lista Planificación Fijación"
                 {
                     ApplicationArea = All;
                 }
+                field(Observaciones; Rec.Observaciones)
+                {
+                    ApplicationArea = All;
+                }
                 field(Validado; Rec.Validado)
                 {
                     ApplicationArea = All;

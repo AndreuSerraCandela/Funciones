@@ -682,6 +682,7 @@ codeunit 50007 "Procedures Standard"
     procedure ForceRecalculate(NewRecalculate: Boolean)
     begin
         Recalculate := NewRecalculate;
+        AccSchedCellValue.DELETEALL;
     end;
 
     PROCEDURE OpenSchedule(VAR CurrentSchedName: Code[10]; VAR AccSchedLine: Record 85);
@@ -1667,6 +1668,8 @@ codeunit 50007 "Procedures Standard"
         AccSchedName: Record 84;
         VeAcc: Record Vendor;
         CuAcc: Record Customer;
+        CFAcc: Record "Cash Flow Account";
+
     BEGIN
         Result := 0;
         if ColumnLayout.Empresa <> '' then
@@ -1712,6 +1715,29 @@ codeunit 50007 "Procedures Standard"
                                                 REPEAT
                                                     Result := Result + CalcGLAcc(GLAcc, AccSchedLine, ColumnLayout, CalcAddCurr);
                                                 UNTIL GLAcc.NEXT = 0;
+                                    END;
+                            END;
+                            //CashFlow
+                            if AccSchedLine."Totaling Type" IN
+                               [AccSchedLine."Totaling Type"::"Cash Flow Entry Accounts", AccSchedLine."Totaling Type"::"Cash Flow Total Accounts"]
+                            THEN BEGIN
+                                AccSchedLine.COPYFILTERS(AccountScheduleLine);
+                                if AccSchedName.GET(AccSchedLine."Schedule Name") THEN
+                                    if True then BEGIN
+                                        SetCFAccRowFilters(CFAcc, AccSchedLine);
+                                        SetCFAccColumnFilters(CFAcc, AccSchedLine, ColumnLayout);
+                                        if (AccSchedLine."Totaling Type" = AccSchedLine."Totaling Type"::"Cash Flow Entry Accounts") AND
+                                           (STRLEN(AccSchedLine.Totaling) <= MAXSTRLEN(GLAcc.Totaling)) AND (STRPOS(AccSchedLine.Totaling, '*') = 0)
+                                        THEN BEGIN
+                                            CFAcc."Account Type" := CFAcc."Account Type"::Heading;
+                                            CfAcc.Totaling := AccSchedLine.Totaling;
+                                            Result := Result + CalcCFAcc(CFAcc, AccSchedLine, ColumnLayout);
+                                        END ELSE begin
+                                            if CFAcc.FIND('-') THEN
+                                                REPEAT
+                                                    Result := Result + CalcCFAcc(CFAcc, AccSchedLine, ColumnLayout);
+                                                UNTIL CFAcc.NEXT = 0;
+                                        end;
                                     END;
                             END;
                             //Asc Customer & Vendors
@@ -4325,6 +4351,294 @@ codeunit 50007 "Procedures Standard"
             error('No se puede usar la implementación de secuencia para la facturación interna');
         exit(NoSeriesLine.Implementation);
     end;
+
+    local procedure CalcCFAcc(VAR LiqAcc: Record "Cash Flow Account"; VAR LiqAccountScheduleLine: Record 85; VAR LiqAccountScheduleColumn2: Record "Column Layout") ColValue: Decimal;
+    VAR
+        LiquidityLedgerEntry: Record "Cash Flow Forecast Entry";
+        LiquidityAnalysisViewEntry: Record "Analysis View Entry";
+        FromDate: Date;
+        ToDate: Date;
+        FiscalStartDate2: Date;
+        AmountType: Option "Net Amount","Debit Amount","Credit Amount";
+        TestBalance: Boolean;
+        Balance: Decimal;
+        UseBusUnitFilter: Boolean;
+        UseDimFilter: Boolean;
+        Control: Codeunit ControlProcesos;
+    BEGIN
+        ColValue := 0;
+        if AccSchedName.Name <> LiqAccountScheduleLine."Schedule Name" THEN
+            AccSchedName.GET(LiqAccountScheduleLine."Schedule Name");
+        AmountType := LiqAccountScheduleColumn2."Amount Type".AsInteger();
+        CASE LiqAccountScheduleLine."Amount Type" OF
+            LiqAccountScheduleLine."Amount Type"::"Debit Amount":
+                CASE AmountType OF
+                    AmountType::"Net Amount":
+                        AmountType := AmountType::"Debit Amount";
+                    AmountType::"Credit Amount":
+                        EXIT(0);
+                END;
+            LiqAccountScheduleLine."Amount Type"::"Credit Amount":
+                CASE AmountType OF
+                    AmountType::"Net Amount":
+                        AmountType := AmountType::"Credit Amount";
+                    AmountType::"Debit Amount":
+                        EXIT(0);
+                END;
+        END;
+        if LiqAccountScheduleColumn2.Empresa <> '' THEN
+            if not Control.Permiso_Empresas(LiqAccountScheduleColumn2.Empresa) Then exit(0);
+        TestBalance :=
+          LiqAccountScheduleLine.Show IN [LiqAccountScheduleLine.Show::"When Positive Balance",
+                                          LiqAccountScheduleLine.Show::"When Negative Balance"];
+        if LiqAccountScheduleColumn2."Column Type" <> LiqAccountScheduleColumn2."Column Type"::Formula THEN BEGIN
+            UseDimFilter :=
+              (LiqAccountScheduleLine."Dimension 1 Totaling" <> '') OR
+              (LiqAccountScheduleLine."Dimension 2 Totaling" <> '') OR
+              (LiqAccountScheduleLine."Dimension 3 Totaling" <> '') OR
+              (LiqAccountScheduleLine."Dimension 4 Totaling" <> '') OR
+              (LiqAccountScheduleLine.GETFILTER("Dimension 1 Filter") <> '') OR
+              (LiqAccountScheduleLine.GETFILTER("Dimension 2 Filter") <> '') OR
+              (LiqAccountScheduleLine.GETFILTER("Dimension 3 Filter") <> '') OR
+              (LiqAccountScheduleLine.GETFILTER("Dimension 4 Filter") <> '') OR
+              (LiqAccountScheduleColumn2."Dimension 1 Totaling" <> '') OR
+              (LiqAccountScheduleColumn2."Dimension 2 Totaling" <> '') OR
+              (LiqAccountScheduleColumn2."Dimension 3 Totaling" <> '') OR
+              (LiqAccountScheduleColumn2."Dimension 4 Totaling" <> '');
+            CASE LiqAccountScheduleColumn2."Ledger Entry Type" OF
+                LiqAccountScheduleColumn2."Ledger Entry Type"::Entries:
+                    BEGIN
+                        if AccSchedName."Analysis View Name" = '' THEN
+                            WITH LiquidityLedgerEntry DO BEGIN
+                                SETCURRENTKEY(
+                                   "Cash Flow Account No.", "Cash Flow Forecast No.", "Global Dimension 1 Code",
+                                   "Global Dimension 2 Code", "Cash flow Date");
+                                if LiqAcc.Totaling = '' THEN
+                                    SETRANGE("Cash Flow Account No.", LiqAcc."No.")
+                                ELSE
+                                    SETFILTER("Cash Flow Account No.", LiqAcc.Totaling);
+                                LiqAcc.COPYFILTER("Date Filter", "Cash flow Date");
+
+                                if (LiqAcc."Source Type" in [LiqAcc."Source Type"::"Cartera Clientes", LiqAcc."Source Type"::Receivables]) AND
+                                (LiqAcc."Solo Cartera") THEN BEGIN
+                                    if LiqAcc.GETFILTER("Date Filter") = '' THEN
+                                        LiqAcc.COPYFILTER("Date Filter", "Cash flow Date")
+                                    ELSE BEGIN
+                                        if LiqAcc.GETRANGEMIN("Date Filter") = LiqAcc.GETRANGEMAX("Date Filter")
+                                         THEN
+                                            LiqAcc.COPYFILTER("Date Filter", "Cash flow Date")
+                                        ELSE
+                                            SETRANGE("Cash flow Date", LiqAcc.GETRANGEMIN("Date Filter"), CALCDATE('180D', LiqAcc.GETRANGEMAX("Date Filter")));
+                                    END;
+                                END;
+                                LiqAccountScheduleLine.COPYFILTER("Cash Flow Forecast Filter", "Cash Flow Forecast No.");
+                                LiqAccountScheduleLine.COPYFILTER("Dimension 1 Filter", "Global Dimension 1 Code");
+                                LiqAccountScheduleLine.COPYFILTER("Dimension 2 Filter", "Global Dimension 2 Code");
+                                FILTERGROUP(2);
+                                SETFILTER("Global Dimension 1 Code", LiqAccountScheduleLine."Dimension 1 Totaling");
+                                SETFILTER("Global Dimension 2 Code", LiqAccountScheduleLine."Dimension 2 Totaling");
+                                FILTERGROUP(6);
+                                SETFILTER("Global Dimension 1 Code", GetDimTotalingFilter(1, LiqAccountScheduleColumn2."Dimension 1 Totaling"));
+                                SETFILTER("Global Dimension 2 Code", GetDimTotalingFilter(2, LiqAccountScheduleColumn2."Dimension 2 Totaling"));
+                                FILTERGROUP(0);
+                                SETRANGE("Cod banco");
+                                SETRANGE("Payment Method Code");
+                                if LiqAccountScheduleColumn2.Banco <> '' THEN
+                                    SETRANGE("Cod banco", LiqAccountScheduleColumn2.Banco);
+                                if LiqAccountScheduleLine.Banco <> '' THEN
+                                    SETRANGE("Cod banco", LiqAccountScheduleLine.Banco);
+                                if LiqAccountScheduleColumn2."Payment Method Code" <> '' THEN
+                                    SETRANGE("Payment Method Code", LiqAccountScheduleColumn2."Payment Method Code");
+                                if LiqAccountScheduleLine."Payment Method Code" <> '' THEN
+                                    SETRANGE("Payment Method Code", LiqAccountScheduleLine."Payment Method Code");
+
+                                CASE LiqAccountScheduleColumn2."Amount Type" OF
+                                    LiqAccountScheduleColumn2."Amount Type"::"Net Amount":
+                                        BEGIN
+                                            if LiqAccountScheduleColumn2.Empresa <> '' THEN
+                                                CHANGECOMPANY(LiqAccountScheduleColumn2.Empresa);
+                                            CALCSUMS("Amount (LCY)");
+                                            ColValue := "Amount (LCY)";
+                                        END;
+                                    LiqAccountScheduleColumn2."Amount Type"::"Debit Amount":
+                                        BEGIN
+
+                                            if LiqAccountScheduleColumn2.Empresa <> '' THEN
+                                                CHANGECOMPANY(LiqAccountScheduleColumn2.Empresa);
+
+                                            ColValue := 0;
+                                            if FINDFIRST THEN
+                                                REPEAT
+                                                    if "Amount (LCY)" > 0 THEN
+                                                        ColValue := ColValue + "Amount (LCY)";
+                                                UNTIL NEXT = 0;
+                                        END;
+                                    LiqAccountScheduleColumn2."Amount Type"::"Credit Amount":
+                                        BEGIN
+
+                                            if LiqAccountScheduleColumn2.Empresa <> '' THEN
+                                                CHANGECOMPANY(LiqAccountScheduleColumn2.Empresa);
+
+                                            ColValue := 0;
+                                            if FINDFIRST THEN
+                                                REPEAT
+                                                    if "Amount (LCY)" < 0 THEN
+                                                        ColValue := ColValue + "Amount (LCY)";
+                                                UNTIL NEXT = 0;
+                                        END;
+
+                                END;
+                            END
+                        ELSE
+                            WITH LiquidityAnalysisViewEntry DO BEGIN
+                                SETRANGE("Analysis View Code", AccSchedName."Analysis View Name");
+                                if LiqAcc.Totaling = '' THEN
+                                    SETRANGE("Account No.", LiqAcc."No.")
+                                ELSE
+                                    SETFILTER("Account No.", LiqAcc.Totaling);
+                                LiqAcc.COPYFILTER("Date Filter", "Posting Date");
+                                LiqAccountScheduleLine.COPYFILTER("Cash Flow Forecast Filter", "Cash Flow Forecast No.");
+                                LiqAccountScheduleLine.COPYFILTER("Dimension 1 Filter", "Dimension 1 Value Code");
+                                LiqAccountScheduleLine.COPYFILTER("Dimension 2 Filter", "Dimension 2 Value Code");
+                                LiqAccountScheduleLine.COPYFILTER("Dimension 3 Filter", "Dimension 3 Value Code");
+                                LiqAccountScheduleLine.COPYFILTER("Dimension 4 Filter", "Dimension 4 Value Code");
+                                FILTERGROUP(2);
+                                SETFILTER("Dimension 1 Value Code", GetDimTotalingFilter(1, LiqAccountScheduleLine."Dimension 1 Totaling"));
+                                SETFILTER("Dimension 2 Value Code", GetDimTotalingFilter(2, LiqAccountScheduleLine."Dimension 2 Totaling"));
+                                SETFILTER("Dimension 3 Value Code", GetDimTotalingFilter(3, LiqAccountScheduleLine."Dimension 3 Totaling"));
+                                SETFILTER("Dimension 4 Value Code", GetDimTotalingFilter(4, LiqAccountScheduleLine."Dimension 4 Totaling"));
+                                FILTERGROUP(6);
+                                SETFILTER("Dimension 1 Value Code", GetDimTotalingFilter(1, LiqAccountScheduleColumn2."Dimension 1 Totaling"));
+                                SETFILTER("Dimension 2 Value Code", GetDimTotalingFilter(2, LiqAccountScheduleColumn2."Dimension 2 Totaling"));
+                                SETFILTER("Dimension 3 Value Code", GetDimTotalingFilter(3, LiqAccountScheduleColumn2."Dimension 3 Totaling"));
+                                SETFILTER("Dimension 4 Value Code", GetDimTotalingFilter(4, LiqAccountScheduleColumn2."Dimension 4 Totaling"));
+                                FILTERGROUP(0);
+
+                                CASE LiqAccountScheduleColumn2."Amount Type" OF
+                                    LiqAccountScheduleColumn2."Amount Type"::"Net Amount":
+                                        BEGIN
+                                            CALCSUMS(Amount);
+                                            ColValue := Amount;
+                                        END;
+                                END;
+                            END;
+                    END;
+            END;
+            if TestBalance THEN BEGIN
+                if LiqAccountScheduleLine.Show = LiqAccountScheduleLine.Show::"When Positive Balance" THEN
+                    if Balance < 0 THEN
+                        EXIT(0);
+                if LiqAccountScheduleLine.Show = LiqAccountScheduleLine.Show::"When Negative Balance" THEN
+                    if Balance > 0 THEN
+                        EXIT(0);
+            END;
+        END;
+        EXIT(ColValue);
+    END;
+
+
+    PROCEDURE SetCFAccRowFilters(var GLAcc: Record "Cash Flow Account"; VAR AccSchedLine2: Record 85);
+    BEGIN
+        WITH AccSchedLine2 DO BEGIN
+            CASE "Totaling Type" OF
+                "Totaling Type"::"Cash Flow Entry Accounts":
+                    BEGIN
+                        GLAcc.SETFILTER("No.", Totaling);
+                        GLAcc.SETRANGE("Account Type", GLAcc."Account Type"::Entry);
+                    END;
+                "Totaling Type"::"Cash Flow Total Accounts":
+                    BEGIN
+                        GLAcc.SETFILTER("No.", Totaling);
+                        GLAcc.SETFILTER("Account Type", '<>%1', GLAcc."Account Type"::Entry);
+                    END;
+            END;
+        END;
+    END;
+
+    PROCEDURE SetCFAccColumnFilters(VAR GLAcc: Record "Cash Flow Account"; AccSchedLine2: Record 85; VAR ColumnLayout: Record 334);
+    VAR
+        FromDate: Date;
+        ToDate: Date;
+        FiscalStartDate2: Date;
+    BEGIN
+        WITH ColumnLayout DO BEGIN
+            if (FORMAT("Comparison Date Formula") <> '0') AND (FORMAT("Comparison Date Formula") <> '') THEN BEGIN
+                FromDate := CALCDATE("Comparison Date Formula", StartDate);
+                if (EndDate = CALCDATE('<CM>', EndDate)) AND
+                   ((STRPOS(FORMAT("Comparison Date Formula"), Text005) > 0) OR
+                    (STRPOS(FORMAT("Comparison Date Formula"), Text006) > 0) OR
+                    (STRPOS(FORMAT("Comparison Date Formula"), Text007) > 0))
+                THEN
+                    ToDate := CALCDATE('<CM>', CALCDATE("Comparison Date Formula", EndDate))
+                ELSE
+                    ToDate := CALCDATE("Comparison Date Formula", EndDate);
+                FiscalStartDate2 := FindFiscalYear(ToDate);
+            END ELSE
+                if "Comparison Period Formula" <> '' THEN BEGIN
+                    AccPeriodStartEnd("Comparison Period Formula", StartDate, FromDate, ToDate);
+                    FiscalStartDate2 := FindFiscalYear(ToDate);
+                END ELSE BEGIN
+                    FromDate := StartDate;
+                    ToDate := EndDate;
+                    FiscalStartDate2 := FiscalStartDate;
+                END;
+
+            CASE "Column Type" OF
+                "Column Type"::"Net Change":
+                    CASE AccSchedLine2."Row Type" OF
+                        AccSchedLine2."Row Type"::"Net Change":
+                            GLAcc.SETRANGE("Date Filter", FromDate, ToDate);
+                        AccSchedLine2."Row Type"::"Beginning Balance":
+                            GLAcc.SETFILTER("Date Filter", '<%1', FromDate);  // always includes closing date
+                        AccSchedLine2."Row Type"::"Balance at Date":
+                            GLAcc.SETRANGE("Date Filter", 0D, ToDate);
+                    END;
+                "Column Type"::"Balance at Date":
+                    if AccSchedLine2."Row Type" = AccSchedLine2."Row Type"::"Beginning Balance" THEN
+                        GLAcc.SETRANGE("Date Filter", 0D)   // Force a zero return
+                    ELSE
+                        GLAcc.SETRANGE("Date Filter", 0D, ToDate);
+                "Column Type"::"Beginning Balance":
+                    if AccSchedLine2."Row Type" = AccSchedLine2."Row Type"::"Balance at Date" THEN
+                        GLAcc.SETRANGE("Date Filter", 0D)   // Force a zero return
+                    ELSE
+                        GLAcc.SETRANGE(
+                          "Date Filter", 0D, CLOSINGDATE(FromDate - 1));
+                "Column Type"::"Year to Date":
+                    CASE AccSchedLine2."Row Type" OF
+                        AccSchedLine2."Row Type"::"Net Change":
+                            GLAcc.SETRANGE("Date Filter", FiscalStartDate2, ToDate);
+                        AccSchedLine2."Row Type"::"Beginning Balance":
+                            GLAcc.SETFILTER("Date Filter", '<%1', FiscalStartDate2);  // always includes closing date
+                        AccSchedLine2."Row Type"::"Balance at Date":
+                            GLAcc.SETRANGE("Date Filter", 0D, ToDate);
+                    END;
+                "Column Type"::"Rest of Fiscal Year":
+                    CASE AccSchedLine2."Row Type" OF
+                        AccSchedLine2."Row Type"::"Net Change":
+                            GLAcc.SETRANGE(
+                              "Date Filter", CALCDATE('<+1D>', ToDate), FindEndOfFiscalYear(FiscalStartDate2));
+                        AccSchedLine2."Row Type"::"Beginning Balance":
+                            GLAcc.SETRANGE("Date Filter", 0D, ToDate);
+                        AccSchedLine2."Row Type"::"Balance at Date":
+                            GLAcc.SETRANGE("Date Filter", 0D, FindEndOfFiscalYear(ToDate));
+                    END;
+                "Column Type"::"Entire Fiscal Year":
+                    CASE AccSchedLine2."Row Type" OF
+                        AccSchedLine2."Row Type"::"Net Change":
+                            GLAcc.SETRANGE(
+                              "Date Filter",
+                              FiscalStartDate2,
+                              FindEndOfFiscalYear(FiscalStartDate2));
+                        AccSchedLine2."Row Type"::"Beginning Balance":
+                            GLAcc.SETFILTER("Date Filter", '<%1', FiscalStartDate2);  // always includes closing date
+                        AccSchedLine2."Row Type"::"Balance at Date":
+                            GLAcc.SETRANGE("Date Filter", 0D, FindEndOfFiscalYear(ToDate));
+                    END;
+            END;
+        END;
+    END;
+
 
     var
         SalesHeader: Record "Sales Header";

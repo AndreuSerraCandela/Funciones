@@ -145,6 +145,49 @@ pageextension 75004 ContratoVenta extends "Ficha Contrato Venta"
                     cpro.Crear_Albaranes(Rec, true);
                 end;
             }
+            action("Sincronizar contrato interempresa")
+            {
+                ApplicationArea = All;
+                Caption = 'Sincronizar contrato interempresa';
+                Image = Refresh;
+                ToolTip = 'Sincroniza el contrato de la empresa destino con las líneas interempresa de este contrato.';
+
+                trigger OnAction()
+                var
+                    JobSetup: Record "Jobs Setup";
+                    GestionProyectoCu: Codeunit "Gestion Proyecto";
+                    SalesLine: Record "Sales Line";
+                begin
+
+                    if Rec."Nº Proyecto" = '' then
+                        Error('El contrato no tiene proyecto asociado.');
+
+                    GestionProyectoCu.ActualizaEmpresaCompraLineasContrato(Rec);
+
+                    SalesLine.SetRange("Document Type", Rec."Document Type");
+                    SalesLine.SetRange("Document No.", Rec."No.");
+                    SalesLine.SetFilter("Empresa Compra", '<>%1', '');
+                    if SalesLine.IsEmpty() then
+                        Error('Este contrato no tiene líneas interempresa.');
+
+                    if not Confirm('¿Desea sincronizar el contrato interempresa destino con este contrato?', false) then
+                        exit;
+
+                    GestionProyectoCu.SincronizaContratoInterempresa(Rec);
+                    Message('Sincronización del contrato interempresa completada.');
+                end;
+            }
+            action("Recalcula Facturas Interempresa")
+            {
+                ApplicationArea = All;
+                Image = Refresh;
+                trigger OnAction()
+                var
+                    GestionProyectoCu: Codeunit "Gestion Proyecto";
+                begin
+                    GestionProyectoCu.RecalcularacturasInterempresa(Rec);
+                end;
+            }
         }
         addafter("Cambiar Cliente")
         {

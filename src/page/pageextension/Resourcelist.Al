@@ -390,7 +390,6 @@ pageextension 80206 ResourceList Extends "Resource List"
                     Customer: Record Customer;
                     Vendedor: Record "Salesperson/Purchaser";
                     r60156: Record "Incidencias Rescursos";
-                    Orden: Record "Incidencias Rescursos";
                     Sec: Integer;
                     Ventana: Page Dialogo;
                     NombreCliente: Text;
@@ -409,9 +408,6 @@ pageextension 80206 ResourceList Extends "Resource List"
                         Sec := r60156."Nº Incidencia" + 1
                     else
                         Sec := 1;
-                    Orden.SetCurrentKey("Nº Recurso", Orden);
-                    Orden.SetRange("Nº Recurso", Rec."No.");
-                    If Not Orden.FindLast() Then orden.Init();
                     r60156.INIT;
                     r60156."Nº Incidencia" := Sec;
                     r60156."Nº Recurso" := Rec."No.";
@@ -421,7 +417,7 @@ pageextension 80206 ResourceList Extends "Resource List"
                     r60156."Nombre Cliente" := NombreCliente;
                     r60156.Validate(Motivo, r60156.Motivo::"Lista de Espera");
                     r60156.Observaciones := 'Añadido a lista de espera el ' + Format(Today) + ' por ' + UserId;
-                    r60156.Orden := Orden.Orden + 1;
+                    r60156.Orden := CalcularSiguienteOrdenListaEspera(Rec."No.");
                     r60156.Insert(true);
 
                 end;
@@ -442,7 +438,6 @@ pageextension 80206 ResourceList Extends "Resource List"
                     Customer: Record Customer;
                     Vendedor: Record "Salesperson/Purchaser";
                     r60156: Record "Incidencias Rescursos";
-                    Orden: Record "Incidencias Rescursos";
                     Sec: Integer;
                     RowNo: Integer;
                     RecursoNo: Code[20];
@@ -513,11 +508,6 @@ pageextension 80206 ResourceList Extends "Resource List"
                                     Message('El vendedor %1 no existe. Se saltará esta fila.', CodigoVendedor);
                                 end else begin
 
-                                    // Buscar orden para el recurso
-                                    // Orden.SetCurrentKey("Nº Recurso", Orden);
-                                    // Orden.SetRange("Nº Recurso", RecursoNo);
-                                    // If Not Orden.FindLast() Then orden.Init();
-
                                     // Crear nueva incidencia
                                     r60156.INIT;
                                     r60156."Nº Incidencia" := Sec;
@@ -532,7 +522,8 @@ pageextension 80206 ResourceList Extends "Resource List"
                                     r60156.Observaciones := 'Importado desde Excel el ' + Format(Today) + ' por ' + UserId;
                                     if Observaciones <> '' then
                                         r60156.Observaciones += ' | ' + Observaciones;
-                                    If Evaluate(r60156.Orden, TextoOrden) Then;
+                                    if (TextoOrden = '') or not Evaluate(r60156.Orden, TextoOrden) then
+                                        r60156.Orden := CalcularSiguienteOrdenListaEspera(RecursoNo);
                                     r60156.Insert(true);
 
                                     Sec += 1;
@@ -1548,5 +1539,19 @@ pageextension 80206 ResourceList Extends "Resource List"
                 'para todo el proyecto.',
                 Total, Acrear);
     END;
+
+    local procedure CalcularSiguienteOrdenListaEspera(RecursoNo: Code[20]): Integer
+    var
+        ListaEsperaOrden: Record "Incidencias Rescursos";
+    begin
+        ListaEsperaOrden.SetCurrentKey("Nº Recurso", Orden);
+        ListaEsperaOrden.SetRange("Nº Recurso", RecursoNo);
+        ListaEsperaOrden.SetRange(Motivo, ListaEsperaOrden.Motivo::"Lista de espera");
+        ListaEsperaOrden.SetFilter(Orden, '<%1', 99);
+        ListaEsperaOrden.SetRange("Fecha cancelación", 0D);
+        if ListaEsperaOrden.FindLast() then
+            exit(ListaEsperaOrden.Orden + 1);
+        exit(1);
+    end;
 
 }

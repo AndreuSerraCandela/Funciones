@@ -8,6 +8,11 @@ page 50141 "Medios Role Center"
     {
         area(rolecenter)
         {
+            part(NotificationMonitor; "GDRG Popup Notif Monitor")
+            {
+                ApplicationArea = All;
+                ShowFilter = false;
+            }
             part(HeadlineMedios; "Headline RC Medios")
             {
                 ApplicationArea = All;

@@ -462,6 +462,9 @@ codeunit 50002 "Gestion Proyecto"
                         if JobPlanningLine."Unit Cost" = 0 Then
                             Error('No puede crear líneas de recursos de otra empresa sin precio de compra, revise la linea % 1 con el recurso %2 del proyecto %3',
                             JobPlanningLine."Line No.", JobPlanningLine."No.", JobPlanningLine."Job No.");
+                        if JobPlanningLine."% Dto. Compra" = 0 Then
+                            Error('No puede traspasar líneas de recursos de otra empresa sin % Dto. Compra, revise la linea %1 con el recurso %2 del proyecto %3',
+                            JobPlanningLine."Line No.", JobPlanningLine."No.", JobPlanningLine."Job No.");
                         JobPlanningLineT."Precio Tarifa" := JobPlanningLine."Unit Cost";
                         JobPlanningLineT."Dto. Tarifa" := JobPlanningLine."% Dto. Compra";
                         JobPlanningLineT."Unit Price" := Round(
@@ -815,7 +818,7 @@ codeunit 50002 "Gestion Proyecto"
             UNTIL rJobt.NEXT = 0;
     END;
 
-    PROCEDURE CreaFacturaVenta(VAR rJob: Record Job; VAR Factura: Record "Sales Header"; PostingDescription: Text);
+    PROCEDURE CreaFacturaVenta(VAR rJob: Record Job; VAR Factura: Record "Sales Header"; PostingDescription: Text; var InsertadaLineaInterempresa: Record "IC Partner" temporary);
     VAR
         JobOtraEmpresa: Record Job;
         rJobPlanigLine: Record 1003;
@@ -911,88 +914,95 @@ codeunit 50002 "Gestion Proyecto"
                             SalesLineFacOrTMp.Modify();
 
                         end else begin
-                            SalesLineFacOr.SetRange("No linea proyecto");
-                            SalesLineFacOr.FindLast();
-                            SalesLineFacOrTMp := SalesLineFacOr;
-                            //inicio
 
-                            SalesLineFacOrTmp."Document Type" := Factura."Document Type";
-                            SalesLineFacOrTmp."Document No." := Factura."No.";
-                            ult := SalesLineFacOr."Line No.";
-                            repeat
-                                ult += 10000;
-                                SalesLineFacOrTmp."Line No." := ult;
-                            Until SalesLineFacOrTmp.INSERT;
-                            SalesLineFacOrTmp."No linea proyecto" := rJobPlanigLine."Line No.";
-                            SalesLineFacOrTmp."Sell-to Customer No." := Factura."Sell-to Customer No.";
-                            CASE rJobPlanigLine.Type OF
-                                rJobPlanigLine.Type::"G/L Account":
-                                    SalesLineFacOrTmp.Type := SalesLineFacOrTmp.Type::"G/L Account";
-                                rJobPlanigLine.Type::Item:
-                                    SalesLineFacOrTmp.Type := SalesLineFacOrTmp.Type::Item;
-                                rJobPlanigLine.Type::Resource:
-                                    SalesLineFacOrTmp.Type := SalesLineFacOrTmp.Type::Resource;
-                                rJobPlanigLine.Type::Familia:
-                                    SalesLineFacOrTmp.Type := SalesLineFacOrTmp.Type::"G/L Account";
-                            END;
-                            if (rJobPlanigLine.Type <> rJobPlanigLine.Type::Familia) THEN BEGIN
-                                SalesLineFacOrTmp."No." := rJobPlanigLine."No.";
-                                SalesLineFacOrTmp.Description := rJobPlanigLine.Description;
-                                if (rJobPlanigLine.Type = rJobPlanigLine.Type::Resource) THEN BEGIN
-                                    rRecurs.GET(rJobPlanigLine."No.");
-                                    if (rRecurs."Enunciado Cto. Venta" <> '') THEN
-                                        SalesLineFacOrTmp.Description := rRecurs."Enunciado Cto. Venta";
+                            if not InsertadaLineaInterempresa.Get(rInf."Clave Recursos") then begin
+                                SalesLineFacOr.SetRange("No linea proyecto");
+                                SalesLineFacOr.FindLast();
+                                SalesLineFacOrTMp := SalesLineFacOr;
+                                //inicio
+
+                                SalesLineFacOrTmp."Document Type" := Factura."Document Type";
+                                SalesLineFacOrTmp."Document No." := Factura."No.";
+                                ult := SalesLineFacOr."Line No.";
+                                repeat
+                                    ult += 10000;
+                                    SalesLineFacOrTmp."Line No." := ult;
+                                Until SalesLineFacOrTmp.INSERT;
+                                SalesLineFacOrTmp."No linea proyecto" := rJobPlanigLine."Line No.";
+                                SalesLineFacOrTmp."Sell-to Customer No." := Factura."Sell-to Customer No.";
+                                CASE rJobPlanigLine.Type OF
+                                    rJobPlanigLine.Type::"G/L Account":
+                                        SalesLineFacOrTmp.Type := SalesLineFacOrTmp.Type::"G/L Account";
+                                    rJobPlanigLine.Type::Item:
+                                        SalesLineFacOrTmp.Type := SalesLineFacOrTmp.Type::Item;
+                                    rJobPlanigLine.Type::Resource:
+                                        SalesLineFacOrTmp.Type := SalesLineFacOrTmp.Type::Resource;
+                                    rJobPlanigLine.Type::Familia:
+                                        SalesLineFacOrTmp.Type := SalesLineFacOrTmp.Type::"G/L Account";
                                 END;
-                            END;
-                            //$013(I)
-                            if (rJobPlanigLine.Type = rJobPlanigLine.Type::Resource) THEN
-                                SalesLineFacOrTmp."Cód. proveedor" := rJobPlanigLine."Compra a-Nº proveedor";
-                            //$013(F)
-                            SalesLineFacOrTmp."Job No." := rJobPlanigLine."Job No.";               //FCL-28/02/06. Muevo aquí la línea:= se machacaba cód.programa.
-                            SalesLineFacOrTmp."Shortcut Dimension 1 Code" := rJobPlanigLine."Shortcut Dimension 1 Code";
-                            SalesLineFacOrTmp."Shortcut Dimension 2 Code" := rJobPlanigLine."Shortcut Dimension 2 Code";
-                            SalesLineFacOrTmp."Shortcut Dimension 3 Code" := rJobPlanigLine."Shortcut Dimension 3 Code";
-                            SalesLineFacOrTmp."Shortcut Dimension 4 Code" := rJobPlanigLine."Shortcut Dimension 4 Code";
-                            SalesLineFacOrTmp."Shortcut Dimension 5 Code" := rJobPlanigLine."Shortcut Dimension 5 Code";
+                                if (rJobPlanigLine.Type <> rJobPlanigLine.Type::Familia) THEN BEGIN
+                                    SalesLineFacOrTmp."No." := rJobPlanigLine."No.";
+                                    SalesLineFacOrTmp.Description := rJobPlanigLine.Description;
+                                    if (rJobPlanigLine.Type = rJobPlanigLine.Type::Resource) THEN BEGIN
+                                        rRecurs.GET(rJobPlanigLine."No.");
+                                        if (rRecurs."Enunciado Cto. Venta" <> '') THEN
+                                            SalesLineFacOrTmp.Description := rRecurs."Enunciado Cto. Venta";
+                                    END;
+                                END;
+                                //$013(I)
+                                if (rJobPlanigLine.Type = rJobPlanigLine.Type::Resource) THEN
+                                    SalesLineFacOrTmp."Cód. proveedor" := rJobPlanigLine."Compra a-Nº proveedor";
+                                //$013(F)
+                                SalesLineFacOrTmp."Job No." := rJobPlanigLine."Job No.";               //FCL-28/02/06. Muevo aquí la línea:= se machacaba cód.programa.
+                                SalesLineFacOrTmp."Shortcut Dimension 1 Code" := rJobPlanigLine."Shortcut Dimension 1 Code";
+                                SalesLineFacOrTmp."Shortcut Dimension 2 Code" := rJobPlanigLine."Shortcut Dimension 2 Code";
+                                SalesLineFacOrTmp."Shortcut Dimension 3 Code" := rJobPlanigLine."Shortcut Dimension 3 Code";
+                                SalesLineFacOrTmp."Shortcut Dimension 4 Code" := rJobPlanigLine."Shortcut Dimension 4 Code";
+                                SalesLineFacOrTmp."Shortcut Dimension 5 Code" := rJobPlanigLine."Shortcut Dimension 5 Code";
 
 
-                            //SalesLineFacOrTemp."Job No.":= rJobPlanigLine."Job No.";               //FCL-28/02/06.
-                            /* { $001
-                            SalesLineFacOrTemp."Phase Code":= rJobPlanigLine."Phase Code";
-                            SalesLineFacOrTemp."Task Code":= rJobPlanigLine."Task Code";
-                            } */
-                            SalesLineFacOrTmp."Job Task No." := rJobPlanigLine."Job Task No.";
+                                //SalesLineFacOrTemp."Job No.":= rJobPlanigLine."Job No.";               //FCL-28/02/06.
+                                /* { $001
+                                SalesLineFacOrTemp."Phase Code":= rJobPlanigLine."Phase Code";
+                                SalesLineFacOrTemp."Task Code":= rJobPlanigLine."Task Code";
+                                } */
+                                SalesLineFacOrTmp."Job Task No." := rJobPlanigLine."Job Task No.";
 
-                            // mig 5.0     rJobPlanigLine.CALCFIELDS(Quantity;
-                            SalesLineFacOrTmp.Quantity := rJobPlanigLine.Quantity;
-                            SalesLineFacOrTmp."Unit Price" := rJobPlanigLine."Unit Price";
-                            SalesLineFacOrTmp."Precio Compra" := rJobPlanigLine."Unit Cost";
-                            SalesLineFacOrTmp."Precio Tarifa" := rJobPlanigLine."Precio Tarifa";
-                            SalesLineFacOrTmp."Dto. Tarifa" := rJobPlanigLine."Dto. Tarifa";
-                            SalesLineFacOrTmp."% Dto. Venta 1" := rJobPlanigLine."% Dto. Venta 1";
-                            SalesLineFacOrTmp."% Dto. Venta 2" := rJobPlanigLine."% Dto. Venta 2";
-                            SalesLineFacOrTmp."Tipo Duracion" := rJobPlanigLine."Tipo Duracion";
-                            SalesLineFacOrTmp.Duracion := rJobPlanigLine.Duracion;
-                            SalesLineFacOrTmp."Cdad. Soportes" := rJobPlanigLine."Cdad. Soportes";
-                            SalesLineFacOrTmp."Dto. Compra" := rJobPlanigLine."% Dto. Compra";
-                            SalesLineFacOrTmp."Line Discount %" := rJobPlanigLine."% Dto. Venta";     // $004
-                            SalesLineFacOrTmp.Reparto := rJobPlanigLine.Reparto;                                      //FCL-16/02/06
-                            SalesLineFacOrTmp."Fecha inicial recurso" := rJobPlanigLine."Planning Date";              //$006
-                            SalesLineFacOrTmp."Fecha final recurso" := rJobPlanigLine."Fecha Final";                  //$006
-                            SalesLineFacOrTmp."No linea proyecto" := rJobPlanigLine."Line No.";                       //$008
+                                // mig 5.0     rJobPlanigLine.CALCFIELDS(Quantity;
+                                SalesLineFacOrTmp.Quantity := rJobPlanigLine.Quantity;
+                                SalesLineFacOrTmp."Unit Price" := rJobPlanigLine."Unit Price";
+                                SalesLineFacOrTmp."Precio Compra" := rJobPlanigLine."Unit Cost";
+                                SalesLineFacOrTmp."Precio Tarifa" := rJobPlanigLine."Precio Tarifa";
+                                SalesLineFacOrTmp."Dto. Tarifa" := rJobPlanigLine."Dto. Tarifa";
+                                SalesLineFacOrTmp."% Dto. Venta 1" := rJobPlanigLine."% Dto. Venta 1";
+                                SalesLineFacOrTmp."% Dto. Venta 2" := rJobPlanigLine."% Dto. Venta 2";
+                                SalesLineFacOrTmp."Tipo Duracion" := rJobPlanigLine."Tipo Duracion";
+                                SalesLineFacOrTmp.Duracion := rJobPlanigLine.Duracion;
+                                SalesLineFacOrTmp."Cdad. Soportes" := rJobPlanigLine."Cdad. Soportes";
+                                SalesLineFacOrTmp."Dto. Compra" := rJobPlanigLine."% Dto. Compra";
+                                SalesLineFacOrTmp."Line Discount %" := rJobPlanigLine."% Dto. Venta";     // $004
+                                SalesLineFacOrTmp.Reparto := rJobPlanigLine.Reparto;                                      //FCL-16/02/06
+                                SalesLineFacOrTmp."Fecha inicial recurso" := rJobPlanigLine."Planning Date";              //$006
+                                SalesLineFacOrTmp."Fecha final recurso" := rJobPlanigLine."Fecha Final";                  //$006
+                                SalesLineFacOrTmp."No linea proyecto" := rJobPlanigLine."Line No.";                       //$008
+                                SalesLineFacOrTmp."Empresa Compra" := rEmp.Name;
+                                SalesLineFacOrTmp."Empresa Venta" := CompanyName;
 
-                            // $003-
-
-
-                            // $003+
-                            SalesLineFacOrTmp."Description 2" := rJobPlanigLine."Description 2";                                       //$011
-                            SalesLineFacOrTmp.Remarcar := rJobPlanigLine.Remarcar;                                                     //$014
-                            if Not rJobPlanigLine."Imprmir en Contrato/Factura" Then SalesLineFacOrTmp.Imprimir := false;
-                            SalesLineFacOrTmp.MODIFY;
+                                // $003-
 
 
-                            //fin
+                                // $003+
+                                SalesLineFacOrTmp."Description 2" := rJobPlanigLine."Description 2";                                       //$011
+                                SalesLineFacOrTmp.Remarcar := rJobPlanigLine.Remarcar;                                                     //$014
+                                if Not rJobPlanigLine."Imprmir en Contrato/Factura" Then SalesLineFacOrTmp.Imprimir := false;
+                                SalesLineFacOrTmp.MODIFY;
 
+                                InsertadaLineaInterempresa.Init();
+                                InsertadaLineaInterempresa."Code" := rInf."Clave Recursos";
+                                InsertadaLineaInterempresa.Insert();
+                                //fin
+
+                            end;
                         end;
                         SalesLineFacOr.SetRange("No linea proyecto", rJobPlanigLine."Line No.");
                         if SalesLineFacOr.FindFirst() Then begin
@@ -1011,6 +1021,7 @@ codeunit 50002 "Gestion Proyecto"
                 JobOtraEmpresa.SETCURRENTKEY(JobOtraEmpresa."Proyecto en empresa Origen");
                 JobOtraEmpresa.SETRANGE(JobOtraEmpresa."Proyecto en empresa Origen", rJob."No.");
                 JobOtraEmpresa.FINDFIRST;
+
                 rJobPlanigLineOtraEmpresa.ChangeCompany(rJobt."Bill-to Contact");
                 rJobPlanigLineOtraEmpresa.SETRANGE("Job No.", JobOtraEmpresa."No.");
                 if rJobPlanigLineOtraEmpresa.FIND('-') THEN
@@ -1023,8 +1034,7 @@ codeunit 50002 "Gestion Proyecto"
 
                                     end;
                                     rJobPlanigLineOtraEmpresa."Unit Price" := rJobPlanigLine."Unit Cost";
-                                    rJobPlanigLineOtraEmpresa."% Dto. Venta 1" := rJobPlanigLine."% Dto. Compra";
-                                    rJobPlanigLineOtraEmpresa."% Dto. Venta" := rJobPlanigLineOtraEmpresa."% Dto. Venta 1";
+                                    rJobPlanigLineOtraEmpresa."Dto. Tarifa" := rJobPlanigLine."% Dto. Compra";
                                     rJobPlanigLineOtraEmpresa."Total Price (LCY)" := ROUND(rJobPlanigLineOtraEmpresa."Unit Price (LCY)" *
                                     rJobPlanigLineOtraEmpresa.Quantity, Currency."Amount Rounding Precision");
                                     rJobPlanigLineOtraEmpresa."Total Price" := ROUND(rJobPlanigLineOtraEmpresa.Quantity * rJobPlanigLineOtraEmpresa."Unit Price", Currency."Amount Rounding Precision");
@@ -1283,6 +1293,7 @@ codeunit 50002 "Gestion Proyecto"
                                 lSalesLineOtraEmpresa."Unit Price" := SalesLineFacOrTmp."Precio Compra";
                                 lSalesLineOtraEmpresa."Line Discount %" := SalesLineFacOrTmp."Dto. Compra";
                                 lSalesLineOtraEmpresa."% Dto. Venta 1" := SalesLineFacOrTmp."Dto. Compra";    // $004
+                                AplicarPrecioVentaInterempresa(lSalesLineOtraEmpresa, SalesLineFacOrTmp."Precio Compra", SalesLineFacOrTmp."Dto. Compra");
                             end;
                             Currency.INIT;
                             lSalesLineOtraEmpresa."Line Discount Amount" :=
@@ -1494,7 +1505,17 @@ codeunit 50002 "Gestion Proyecto"
                     UNTIL SalesLineFacOrTmp.NEXT = 0;
             /// 
 
+
             UNTIL rJobt.NEXT = 0;
+        SalesLineFacOrTMP.Reset();
+        If SalesLineFacOrTMP.FindSet() Then
+            Repeat
+                if SalesLineFacOr.get(SalesLineFacOrTMP."Document Type", SalesLineFacOrTMP."Document No.", SalesLineFacOrTMP."Line No.") then begin
+                    SalesLineFacOr."Doc Intercompany Compra" := SalesLineFacOrTMP."Doc Intercompany Compra";
+                    SalesLineFacOr."Doc. Itercompany Venta" := SalesLineFacOrTMP."Doc. Itercompany Venta";
+                    SalesLineFacOrTMP.Modify();
+                end;
+            Until SalesLineFacOrTMP.Next() = 0;
     END;
 
 
@@ -1885,6 +1906,215 @@ codeunit 50002 "Gestion Proyecto"
         until rLinCompra.NEXT = 0;
     end;
 
+    procedure SincronizaContratoInterempresa(var ContratoOrigen: Record "Sales Header")
+    var
+        LineaOrigen: Record "Sales Line";
+        EmpresasProcesadas: Record Job temporary;
+    begin
+        if ContratoOrigen."Nº Proyecto" = '' then
+            exit;
+
+        ActualizaEmpresaCompraLineasContrato(ContratoOrigen);
+
+        LineaOrigen.SetRange("Document Type", ContratoOrigen."Document Type");
+        LineaOrigen.SetRange("Document No.", ContratoOrigen."No.");
+        LineaOrigen.SetFilter("Empresa Compra", '<>%1', '');
+        LineaOrigen.SetFilter(Type, '<>%1', LineaOrigen.Type::" ");
+        if LineaOrigen.FindSet() then
+            repeat
+                EmpresasProcesadas.Reset();
+                EmpresasProcesadas.SetRange("Bill-to Contact", LineaOrigen."Empresa Compra");
+                if EmpresasProcesadas.IsEmpty() then begin
+                    EmpresasProcesadas.Init();
+                    EmpresasProcesadas."No." := CopyStr(LineaOrigen."Empresa Compra", 1, 20);
+                    EmpresasProcesadas."Bill-to Contact" := LineaOrigen."Empresa Compra";
+                    If EmpresasProcesadas.Insert() Then
+                        SincronizaContratoInterempresaEmpresa(ContratoOrigen, LineaOrigen."Empresa Compra");
+                end;
+            until LineaOrigen.Next() = 0;
+    end;
+
+    procedure ActualizaEmpresaCompraLineasContrato(var ContratoOrigen: Record "Sales Header")
+    var
+        LineaContrato: Record "Sales Line";
+        Recurso: Record Resource;
+    begin
+        LineaContrato.SetRange("Document Type", ContratoOrigen."Document Type");
+        LineaContrato.SetRange("Document No.", ContratoOrigen."No.");
+        LineaContrato.SetFilter(Type, '<>%1', LineaContrato.Type::" ");
+        if LineaContrato.FindSet(true) then
+            repeat
+                if LineaContrato.Type = LineaContrato.Type::Resource then
+                    if Recurso.Get(LineaContrato."No.") then
+                        if (Recurso."Empresa Origen" <> CompanyName) and (Recurso."Nº En Empresa origen" <> '') then
+                            if LineaContrato."Empresa Compra" <> Recurso."Empresa Origen" then begin
+                                LineaContrato."Empresa Compra" := Recurso."Empresa Origen";
+                                LineaContrato.Modify(true);
+                            end;
+            until LineaContrato.Next() = 0;
+    end;
+
+    local procedure SincronizaContratoInterempresaEmpresa(var ContratoOrigen: Record "Sales Header"; EmpresaDestino: Text[30])
+    var
+        JobDestino: Record Job;
+        ContratoDestino: Record "Sales Header";
+        LineaOrigen: Record "Sales Line";
+        LineaDestino: Record "Sales Line";
+        JobPlanningLineOrigen: Record "Job Planning Line";
+        PrecioCompra: Decimal;
+        DtoCompra: Decimal;
+        UltLineNo: Integer;
+    begin
+        JobDestino.ChangeCompany(EmpresaDestino);
+        JobDestino.SetCurrentKey("Proyecto en empresa Origen");
+        JobDestino.SetRange("Proyecto en empresa Origen", ContratoOrigen."Nº Proyecto");
+        if not JobDestino.FindFirst() then
+            exit;
+
+        ContratoDestino.ChangeCompany(EmpresaDestino);
+        ContratoDestino.SetRange("Document Type", ContratoDestino."Document Type"::Order);
+        ContratoDestino.SetRange("Nº Proyecto", JobDestino."No.");
+        if not ContratoDestino.FindFirst() then
+            exit;
+
+        ContratoDestino."Fecha inicial proyecto" := ContratoOrigen."Fecha inicial proyecto";
+        ContratoDestino."Fecha fin proyecto" := ContratoOrigen."Fecha fin proyecto";
+        ContratoDestino."Cód. términos facturacion" :=
+            TermFact(ContratoDestino, EmpresaDestino, ContratoOrigen."Cód. términos facturacion");
+        ContratoDestino.Firmado := ContratoOrigen.Firmado;
+        ContratoDestino."Fecha Firma" := ContratoOrigen."Fecha Firma";
+        ContratoDestino.Modify();
+
+        LineaOrigen.SetRange("Document Type", ContratoOrigen."Document Type");
+        LineaOrigen.SetRange("Document No.", ContratoOrigen."No.");
+        LineaOrigen.SetRange("Empresa Compra", EmpresaDestino);
+        LineaOrigen.SetFilter(Type, '<>%1', LineaOrigen.Type::" ");
+        if not LineaOrigen.FindSet() then
+            exit;
+
+        UltLineNo := 0;
+        LineaDestino.ChangeCompany(EmpresaDestino);
+        LineaDestino.SetRange("Document Type", ContratoDestino."Document Type");
+        LineaDestino.SetRange("Document No.", ContratoDestino."No.");
+        if LineaDestino.FindLast() then
+            UltLineNo := LineaDestino."Line No.";
+
+        repeat
+            PrecioCompra := LineaOrigen."Precio Compra";
+            DtoCompra := LineaOrigen."Dto. Compra";
+            Clear(JobPlanningLineOrigen);
+            if JobPlanningLineOrigen.Get(
+                ContratoOrigen."Nº Proyecto", LineaOrigen."Job Task No.", LineaOrigen."No linea proyecto") then begin
+                if PrecioCompra = 0 then
+                    PrecioCompra := JobPlanningLineOrigen."Unit Cost";
+                if DtoCompra = 0 then
+                    DtoCompra := JobPlanningLineOrigen."% Dto. Compra";
+            end;
+
+            LineaDestino.Reset();
+            LineaDestino.SetRange("Document Type", ContratoDestino."Document Type");
+            LineaDestino.SetRange("Document No.", ContratoDestino."No.");
+            LineaDestino.SetRange("No linea proyecto", LineaOrigen."No linea proyecto");
+            LineaDestino.SetFilter(Type, '<>%1', LineaDestino.Type::" ");
+            if LineaDestino.FindFirst() then
+                ActualizarLineaContratoInterempresa(
+                    EmpresaDestino, ContratoDestino, LineaDestino, LineaOrigen, PrecioCompra, DtoCompra, JobDestino."No.")
+            else begin
+                if UltLineNo = 0 then
+                    UltLineNo := 10000
+                else
+                    UltLineNo += 10000;
+                CrearLineaContratoInterempresa(
+                    EmpresaDestino, ContratoDestino, LineaOrigen, PrecioCompra, DtoCompra, JobDestino."No.", UltLineNo);
+            end;
+        until LineaOrigen.Next() = 0;
+    end;
+
+    local procedure ActualizarLineaContratoInterempresa(
+        EmpresaDestino: Text[30];
+        var ContratoDestino: Record "Sales Header";
+        var LineaDestino: Record "Sales Line";
+        LineaOrigen: Record "Sales Line";
+        PrecioCompra: Decimal;
+        DtoCompra: Decimal;
+        JobNoDestino: Code[20])
+    var
+        Currency: Record Currency;
+        Procesos: Codeunit ControlProcesos;
+    begin
+        LineaDestino.Quantity := LineaOrigen.Quantity;
+        LineaDestino."Unit Price" := PrecioCompra;
+        LineaDestino."Line Discount %" := DtoCompra;
+        LineaDestino."% Dto. Venta 1" := DtoCompra;
+        LineaDestino."Tipo Duracion" := LineaOrigen."Tipo Duracion";
+        LineaDestino.Duracion := LineaOrigen.Duracion;
+        LineaDestino."Cdad. Soportes" := LineaOrigen."Cdad. Soportes";
+        LineaDestino.Reparto := LineaOrigen.Reparto;
+        LineaDestino."Fecha inicial recurso" := LineaOrigen."Fecha inicial recurso";
+        LineaDestino."Fecha final recurso" := LineaOrigen."Fecha final recurso";
+        LineaDestino."Shortcut Dimension 1 Code" := LineaOrigen."Shortcut Dimension 1 Code";
+        LineaDestino."Shortcut Dimension 2 Code" := LineaOrigen."Shortcut Dimension 2 Code";
+        LineaDestino."Shortcut Dimension 3 Code" := LineaOrigen."Shortcut Dimension 3 Code";
+        LineaDestino."Shortcut Dimension 4 Code" := LineaOrigen."Shortcut Dimension 4 Code";
+        LineaDestino."Shortcut Dimension 5 Code" := LineaOrigen."Shortcut Dimension 5 Code";
+        LineaDestino."Dimension Set ID" := Procesos.GetDefaultDimID2(LineaOrigen."Shortcut Dimension 1 Code", LineaOrigen."Shortcut Dimension 2 Code",
+        LineaOrigen."Shortcut Dimension 3 Code", LineaOrigen."Shortcut Dimension 4 Code", LineaOrigen."Shortcut Dimension 5 Code", EmpresaDestino);
+        LineaDestino."Description 2" := LineaOrigen."Description 2";
+        LineaDestino.Remarcar := LineaOrigen.Remarcar;
+        LineaDestino."Job No." := JobNoDestino;
+        LineaDestino."Job Task No." := LineaOrigen."Job Task No.";
+        LineaDestino."No linea proyecto" := LineaOrigen."No linea proyecto";
+        Currency.Init();
+        LineaDestino."Line Discount Amount" :=
+            Round(
+                Round(LineaDestino.Quantity * LineaDestino."Unit Price", Currency."Amount Rounding Precision") *
+                LineaDestino."Line Discount %" / 100, Currency."Amount Rounding Precision");
+        AplicarPrecioVentaInterempresa(LineaDestino, PrecioCompra, DtoCompra);
+        LUpdateAmounts(EmpresaDestino, LineaDestino, ContratoDestino);
+        LineaDestino.Modify;
+    end;
+
+    local procedure CrearLineaContratoInterempresa(
+        EmpresaDestino: Text[30];
+        var ContratoDestino: Record "Sales Header";
+        LineaOrigen: Record "Sales Line";
+        PrecioCompra: Decimal;
+        DtoCompra: Decimal;
+        JobNoDestino: Code[20];
+        UltLineNo: Integer)
+    var
+        LineaDestino: Record "Sales Line";
+        RecursoOrigen: Record Resource;
+        RecursoDestino: Record Resource;
+        NoDestino: Code[20];
+    begin
+        if LineaOrigen.Type = LineaOrigen.Type::Resource then begin
+            RecursoOrigen.Get(LineaOrigen."No.");
+            if RecursoOrigen."Nº En Empresa origen" = '' then
+                exit;
+            RecursoDestino.ChangeCompany(EmpresaDestino);
+            if not RecursoDestino.Get(RecursoOrigen."Nº En Empresa origen") then
+                exit;
+            NoDestino := RecursoDestino."No.";
+        end else
+            NoDestino := LineaOrigen."No.";
+
+        LineaDestino.ChangeCompany(EmpresaDestino);
+        LineaDestino.Init();
+        LineaDestino."Document Type" := ContratoDestino."Document Type";
+        LineaDestino."Document No." := ContratoDestino."No.";
+        LineaDestino."Line No." := UltLineNo;
+        LineaDestino.Insert(true);
+        LineaDestino.Validate("Sell-to Customer No.", ContratoDestino."Sell-to Customer No.");
+        LineaDestino.Validate(Type, LineaOrigen.Type);
+        if LineaOrigen.Type <> LineaOrigen.Type::" " then
+            LineaDestino.Validate("No.", NoDestino);
+        LineaDestino.Validate(Description, LineaOrigen.Description);
+        if LineaOrigen.Type = LineaOrigen.Type::Resource then
+            LineaDestino.Validate("Cód. proveedor", LineaOrigen."Cód. proveedor");
+        ActualizarLineaContratoInterempresa(
+            EmpresaDestino, ContratoDestino, LineaDestino, LineaOrigen, PrecioCompra, DtoCompra, JobNoDestino);
+    end;
 
     PROCEDURE CreaPedidoVenta(VAR rJob: Record Job; VAR Contrato: Record "Sales Header");
     VAR
@@ -2427,11 +2657,15 @@ codeunit 50002 "Gestion Proyecto"
     BEGIN
         //WITH rLin DO BEGIN
         rLin."VAT Difference" := 0;
-        if rLin."Line Amount" <> ROUND(rLin.Quantity * rLin."Unit Price", Currency."Amount Rounding Precision") - rLin."Line Discount Amount" THEN BEGIN
-            rLin."Line Amount" := ROUND(rLin.Quantity * rLin."Unit Price", Currency."Amount Rounding Precision") - rLin."Line Discount Amount";
-            rLin."VAT Difference" := 0;
-            rLin."EC Difference" := 0;
-        END;
+        // Si Unit Price = = Unit Price 0  Precio tariva * Dto Tarifa
+        if rLin."Unit Price" = 0 Then
+            rLin."Unit Price" := rLin."Precio Tarifa" * (1 - rLin."Dto. Tarifa" / 100);
+        //if rLin."Line Amount" <> ROUND(rLin.Quantity * rLin."Unit Price", Currency."Amount Rounding Precision") - rLin."Line Discount Amount" THEN BEGIN
+
+        rLin."Line Amount" := ROUND(rLin.Quantity * rLin."Unit Price", Currency."Amount Rounding Precision") - rLin."Line Discount Amount";
+        rLin."VAT Difference" := 0;
+        rLin."EC Difference" := 0;
+        //END;
         if SalesHeader.Status = SalesHeader.Status::Released THEN
             LUpdateVATAmounts(Emp, rLin, SalesHeader);
         if SalesHeader."Document Type" <> SalesHeader."Document Type"::Invoice THEN BEGIN
@@ -2440,6 +2674,23 @@ codeunit 50002 "Gestion Proyecto"
         InitOutstandingAmount2(rLin, SalesHeader);
         //END;
     END;
+
+    local procedure AplicarPrecioVentaInterempresa(
+    var LineaVenta: Record "Sales Line";
+    PrecioCompra: Decimal;
+    DtoCompra: Decimal)
+    //Que haga siempre:
+    begin
+
+        LineaVenta."Precio Tarifa" := PrecioCompra;
+        LineaVenta."Dto. Tarifa" := DtoCompra;
+        LineaVenta."Unit Price" := Round(PrecioCompra * (1 - DtoCompra / 100), 0.01);
+        LineaVenta."Line Discount %" := 0;
+        LineaVenta."Line Discount Amount" := 0;
+        LineaVenta."% Dto. Venta 1" := 0;
+        LineaVenta."% Dto. Venta 2" := 0;  // si existe en la línea
+
+    end;
 
     LOCAL PROCEDURE LUpdateVATAmounts(VAR Emp: Text[30]; VAR rLin: Record "Sales Line"; VAR SalesHeader: Record "Sales Header");
     VAR
@@ -3909,6 +4160,75 @@ codeunit 50002 "Gestion Proyecto"
         rMes.MODIFYALL(rMes.Procesado,TRUE);
         Ventana.CLOSE; */
     END;
+
+    internal procedure RecalcularacturasInterempresa(Rec: Record "Sales Header")
+    var
+        SalesHeader: Record "Sales Header";
+        SalesLine: Record "Sales Line";
+        PurchHeader: Record "Purchase Header";
+        PurchLine: Record "Purchase Line";
+        PurchInvHeader: Record "Purch. Inv. Header";
+        SalesInvHeader: Record "Sales Invoice Header";
+        Vendor: Record Vendor;
+        icPartner: Record "IC Partner";
+        rJobSetup: Record "Jobs Setup";
+        rJob: Record Job;
+        InsertadaLineaInterempresa: Record "IC Partner" temporary;
+    begin
+        SalesInvHeader.SetRange("Nº Proyecto", Rec."Nº Proyecto");
+        SalesInvHeader.SetRange("Prepayment Invoice", false);
+        If SalesInvHeader.Findset() Then
+            Error('No se pueden regenear las facturas, ya hay facturas contabiliazadas');
+        PurchInvHeader.SetRange("Nº Proyecto", Rec."Nº Proyecto");
+        If PurchInvHeader.Findset() Then
+            repeat
+                Vendor.Get(PurchInvHeader."Buy-from Vendor No.");
+                if Vendor."IC Partner Code" <> '' then
+                    Error('No se pueden regenear las facturas, ya hay facturas contabiliazadas');
+            until PurchInvHeader.Next() = 0;
+        // Ahora recorro las facturas de compra, busco la factura de venta asociada en la empresa destino y, borro la venta y la compra
+        PurchHeader.SetRange("Nº Proyecto", Rec."Nº Proyecto");
+        If PurchHeader.Findset() Then
+            repeat
+                Vendor.Get(PurchHeader."Buy-from Vendor No.");
+                if Vendor."IC Partner Code" <> '' then begin
+                    //Busco empresa destino
+                    icPartner.Get(Vendor."IC Partner Code");
+                    SalesHeader.ChangeCompany(icPartner."Inbox Details");
+                    SalesHeader.SetRange("Factura Compra", PurchHeader."No.");
+                    if SalesHeader.FindFirst() then begin
+                        SalesLine.ChangeCompany(icPartner."Inbox Details");
+                        SalesLine.SetRange("Document Type", SalesHeader."Document Type");
+                        SalesLine.SetRange("Document No.", SalesHeader."No.");
+                        if SalesLine.Findset() then
+                            repeat
+                                SalesLine.Delete();
+                            until SalesLine.Next() = 0;
+                        SalesHeader.Delete();
+                        PurchLine.SetRange("Document Type", PurchHeader."Document Type");
+                        PurchLine.SetRange("Document No.", PurchHeader."No.");
+                        if PurchLine.Findset() then
+                            repeat
+                                PurchLine.Delete();
+                            until PurchLine.Next() = 0;
+                        if PurchHeader.Get(PurchHeader."Document Type", PurchHeader."No.") then PurchHeader.Delete();
+                    end;
+
+                end;
+            until PurchHeader.Next() = 0;
+        SalesHeader.Reset();
+        SalesHeader.ChangeCompany(CompanyName);
+        SalesHeader.SetRange("Nº Proyecto", Rec."Nº Proyecto");
+        SalesHeader.SetRange("Document Type", SalesHeader."Document Type"::Invoice);
+        SalesHeader.SetRange("Factura Prepago", false);
+        If SalesHeader.Findset() Then
+            repeat
+                rJobSetup.Get();
+                if rJobSetup."Crear Factura Interempresas" Then
+                    if rJob.Get(SalesHeader."Nº Proyecto") then
+                        CreaFacturaVenta(rJob, SalesHeader, SalesHeader."Posting Description", InsertadaLineaInterempresa);
+            until SalesHeader.Next() = 0;
+    end;
 
     /* BEGIN
     {

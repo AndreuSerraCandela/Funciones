@@ -361,6 +361,14 @@ Codeunit 7001107 LiqAccountScheduleManagement
             if LiqAccSchedLine."Show Opposite Sign" THEN
                 Result := -Result;
         end;
+        if LiqAccSchedCellValue.GET(LiqAccSchedLine."Line No.", LiqAccSchedColumn."Line No.") THEN
+            LiqAccSchedCellValue.DELETE;
+        LiqAccSchedCellValue."Row No." := LiqAccSchedLine."Line No.";
+        LiqAccSchedCellValue."Column No." := LiqAccSchedColumn."Line No.";
+        LiqAccSchedCellValue.Value := Result;
+        LiqAccSchedCellValue."Has Error" := DivisionError;
+        LiqAccSchedCellValue."Period Error" := PeriodError;
+        LiqAccSchedCellValue.INSERT;
         EXIT(Result);
     END;
 
@@ -612,6 +620,16 @@ Codeunit 7001107 LiqAccountScheduleManagement
                         LiqAcc.SETRANGE("Account Type", LiqAcc."Account Type"::Entry);
                     END;
                 "Totaling Type"::"Cash Flow Total Accounts":
+                    BEGIN
+                        LiqAcc.SETFILTER("No.", Totaling);
+                        LiqAcc.SETFILTER("Account Type", '<>%1', LiqAcc."Account Type"::Entry);
+                    END;
+                "Totaling Type"::"Posting Accounts":
+                    BEGIN
+                        LiqAcc.SETFILTER("No.", Totaling);
+                        LiqAcc.SETFILTER("Account Type", '<>%1', LiqAcc."Account Type"::Entry);
+                    END;
+                "Totaling Type"::"Total Accounts":
                     BEGIN
                         LiqAcc.SETFILTER("No.", Totaling);
                         LiqAcc.SETFILTER("Account Type", '<>%1', LiqAcc."Account Type"::Entry);

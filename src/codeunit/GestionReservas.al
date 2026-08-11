@@ -456,6 +456,8 @@ codeunit 50000 "Gestion Reservas"
         rReserva."Linea Agrupado" := LineaAgrupado;
         rReserva."Cód. Cliente" := rProy."Bill-to Customer No.";
         rReserva."Nº Proyecto" := rLinea."Job No.";
+
+
         /* {
         rReserva."Cód. fase"          := rLinea."Phase Code";
         rReserva."Cód. subfase"       := rLinea."Task Code";
@@ -501,6 +503,8 @@ codeunit 50000 "Gestion Reservas"
         rReserva."Tipo de Fijación" := rProy."Tipo de Fijación";
         rReserva.Estado := rReserva.Estado::Reservado;
         rReserva.INSERT;
+        //Onm after insert event
+        OnAfterInsertReserva(rReserva);
     END;
 
     PROCEDURE Crea_Dia_Reserva(rRes: Record Reserva);
@@ -550,6 +554,8 @@ codeunit 50000 "Gestion Reservas"
             END;
             rDia."Sin Cargo" := rReserva."Sin Cargo";
             rDia.INSERT;
+            //Onm after insert event
+            OnAfterInsertDiaReserva(rDia);
         END;
     END;
 
@@ -682,6 +688,7 @@ codeunit 50000 "Gestion Reservas"
     var
         Res: Record Resource;
         ProduccionesRelacionadas: Record "Produccines Relacionadas";
+        Control: Codeunit ControlProcesos;
     BEGIN
         CLEAR(iVenta);
         if rLineaV.FindFirst() Then
@@ -690,7 +697,13 @@ codeunit 50000 "Gestion Reservas"
                     if Res."Producción" Then begin
                         ProduccionesRelacionadas.SetRange("Job No.", rProyV."No.");
                         ProduccionesRelacionadas.SetRange("No.", Res."No.");
-                        if not ProduccionesRelacionadas.FindFirst() Then ERROR('No se ha asignado producción para ' + Res."No.");
+                        if not ProduccionesRelacionadas.FindFirst() Then begin
+                            Control.AsignarProduccionAutomaticaLinea(rLineaV);
+                            ProduccionesRelacionadas.SetRange("Job No.", rProyV."No.");
+                            ProduccionesRelacionadas.SetRange("No.", Res."No.");
+                            if not ProduccionesRelacionadas.FindFirst() Then
+                                ERROR('No se ha asignado producción para ' + Res."No.");
+                        end;
                     end;
             until rLineaV.Next() = 0;
         iVenta.Coge_Registros(rProyV, rLineaV);
@@ -2055,6 +2068,16 @@ codeunit 50000 "Gestion Reservas"
             UNTIL r56002.NEXT = 0;
         //EnviarMailAz(Recurso);
     END;
+
+    [IntegrationEvent(false, false)]
+    local procedure OnAfterInsertReserva(var Rec: Record Reserva)
+    begin
+    end;
+
+    [IntegrationEvent(false, false)]
+    local procedure OnAfterInsertDiaReserva(var Rec: Record "Diario Reserva")
+    begin
+    end;
 }
 
 
