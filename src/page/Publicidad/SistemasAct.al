@@ -103,7 +103,12 @@ Page 50066 "Systemas Activities"
         PurchInvHeader: Record "Purch. Inv. Header";
         SalesCrMemoHeader: Record "Sales Cr.Memo Header";
         PurchCrMemoHeader: Record "Purch. Cr. Memo Hdr.";
+        ConfConta: Record "General Ledger Setup";
     begin
+        if not ConfConta.Get() then
+            exit(0);
+        if ConfConta."Activar SII" = false then
+            exit(0);
         SalesInvHeader.SetRange("Estado", '');
         PurchInvHeader.SetRange("Estado", '');
         SalesCrMemoHeader.SetRange("Estado", '');

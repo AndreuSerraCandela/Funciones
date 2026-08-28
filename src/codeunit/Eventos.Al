@@ -302,27 +302,80 @@ codeunit 50003 ControldeEventos
         ReplaceVATDateReq := true;
     end;
 
-    [EventSubscriber(ObjectType::Report, report::"Batch Post Sales Invoices", 'OnBeforeSalesHeaderPreDataItem', '', false, false)]
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Sales-Post", OnAfterCopyToTempLines, '', false, false)]
+    local procedure OnAfterCopyToTempLines(var TempSalesLine: Record "Sales Line" temporary; SalesHeader: Record "Sales Header")
+    var
+        SalesSetup: Record "Sales & Receivables Setup";
+        TempSalesLine2: Record "Sales Line" temporary;
+    begin
+        SalesSetup.Get;
+        if SalesSetup."Activar Cont a 0" = false then exit;
+        If SalesHeader."Albarán" = false Then exit;
+        if TempSalesLine.FindSet() then
+            repeat
+                TempSalesLine2 := TempSalesLine;
+                TempSalesLine2."Document Type" := TempSalesLine."Document Type"::Order;
+                if TempSalesLine2.Insert() Then;
+            until TempSalesLine.Next() = 0;
+        TempSalesLine.SetRange("Document Type", TempSalesLine."Document Type"::Invoice);
+        TempSalesLine.DeleteAll();
+        if TempSalesLine2.FindSet() then
+            repeat
+                TempSalesLine := TempSalesLine2;
+                TempSalesLine.Insert();
+            until TempSalesLine2.Next() = 0;
+        TempSalesLine.SetRange("Document Type", TempSalesLine."Document Type"::Order);
+
+    end;
+
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Sales-Post", OnRunOnBeforeCheckTotalInvoiceAmount, '', false, false)]
+    local procedure OnRunOnBeforeCheckTotalInvoiceAmount(var SalesHeader: Record "Sales Header")
+    begin
+        If SalesHeader."Albarán" = false Then exit;
+        SalesHeader.Invoice := false;
+        SalesHeader.Ship := true;
+        SalesHeader.Modify();
+    end;
+
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Sales-Post", OnBeforePostUpdateOrderLineModifyTempLine, '', false, false)]
+    local procedure OnBeforePostUpdateOrderLineModifyTempLine(var TempSalesLine: Record "Sales Line" temporary; WhseShip: Boolean; WhseReceive: Boolean; CommitIsSuppressed: Boolean; var IsHandled: Boolean; SalesHeader: Record "Sales Header")
+    begin
+        if SalesHeader."Albarán" = true Then IsHandled := true;
+    end;
+
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Sales-Post", OnBeforeCheckHeaderPostingType, '', false, false)]
+    local procedure OnBeforeCheckHeaderPostingType(var SalesHeader: Record "Sales Header"; var IsHandled: Boolean)
+    begin
+
+        if SalesHeader."Albarán" = true Then IsHandled := true;
+        if IsHandled then begin
+            SalesHeader.Ship := true;
+            SalesHeader.Invoice := false;
+            SalesHeader.Modify();
+        end;
+    end;
+
+    [EventSubscriber(ObjectType::Report, report::"Batch Post Sales Invoices", OnBeforeSalesHeaderPreDataItem, '', false, false)]
     local procedure OnBeforeSalesHeaderPreDataItem(var SalesHeader: Record "Sales Header"; var SalesBatchPostMgt: Codeunit "Sales Batch Post Mgt."; var PrintDoc: Boolean)
     var
-        SalesLine: Record 37;
-        SalesSLine: Record 111;
-        SalesLine2: Record 37;
-        SalesLine3: Record 37 temporary;
+        SalesLine: Record "Sales Line";
+        SalesSLine: Record "Sales Shipment Line";
+        SalesLine2: Record "Sales Line";
+        SalesLine3: Record "Sales Line" temporary;
         SalesComentLine: Record "Sales Comment Line";
         SalesComentLine2: Record "Sales Comment Line";
         SalesHeader2: Record "Sales Header";
         SalesHeader3: Record "Sales Header" temporary;
-        C80: Codeunit 80;
+        C80: Codeunit "Sales-Post";
         Contab: Codeunit ContabAlb;
-        Alb: Record 110;
-        Setup: Record 311;
+        Alb: Record "Sales Shipment Header";
+        SalesSetup: Record "Sales & Receivables Setup";
         Cust: Record Customer;
     begin
-        Setup.Get;
+        SalesSetup.Get;
         if SalesHeader.GetFilter("No.") = '' then Error('¿Otra vez Manolo?');
         //Message('1');
-        if Setup."Activar Cont a 0" = false then exit;
+        if SalesSetup."Activar Cont a 0" = false then exit;
         if SalesHeader.Count = 1 Then begin
             SalesHeader.CalcFields(Amount, "Amount Including VAT");
             SalesHeader.FindFirst();
@@ -333,7 +386,7 @@ codeunit 50003 ControldeEventos
             if ABS(SalesHeader."Amount Including VAT") < 1 Then begin
                 Cust.Get(SalesHeader."Bill-to Customer No.");
                 if Cust."Generar facturas a 0" Then exit;
-                //if not SalesHeader.Invoice then exit;
+                if not SalesHeader.Invoice then exit;
                 SalesLine.SetRange(SalesLine."Document Type", SalesHeader."Document Type");
                 SalesLine.SetRange(SalesLine."Document No.", SalesHeader."No.");
 
@@ -354,21 +407,12 @@ codeunit 50003 ControldeEventos
                         SalesLine2."Qty. to Invoice (Base)" := 0;
                         SalesLine2."Job No." := '';
                         SalesLine2.Insert();
-                        SalesLine3 := SalesLine;
-                        SalesLine3.Insert();
                     until SalesLine.Next() = 0;
-                SalesLine.DeleteAll();
-                if SalesHeader2.get(SalesHeader2."Document Type"::Order, SalesHeader."No.") then
-                    SalesHeader2.Delete();
-                SalesHeader2 := SalesHeader;
-                SalesHeader2."Document Type" := SalesHeader."Document Type"::Order;
-                SalesHeader2.Ship := true;
-                SalesHeader2.Invoice := false;
-                SalesHeader2.Insert();
-                SalesHeader3 := SalesHeader;
-                SalesHeader3.Insert();
-                SalesHeader.Delete();
-                SalesHeader := SalesHeader2;
+                BorrarAlbaranAnterior(SalesHeader);
+                SalesHeader."Albarán" := true;
+                SalesHeader.Invoice := false;
+                SalesHeader.Ship := true;
+                SalesHeader.Modify();
                 Commit();
                 SalesHeader.SetRange(SalesHeader."No.", SalesHeader."No.");
                 SalesHeader.SetRange(SalesHeader."Document Type", SalesHeader."Document Type"::Order);
@@ -387,22 +431,15 @@ codeunit 50003 ControldeEventos
                         until SalesSLine.Next() = 0;
                     commit;
                     If Contab.ContaAlbVenta(SalesHeader, false) Then Begin
-                        SalesLine2.SetRange(SalesLine2."Document Type", SalesLine2."Document Type"::Order);
+                        // SalesLine2.SetRange(SalesLine2."Document Type", SalesLine2."Document Type"::Order);
                         SalesLine2.SetRange(SalesLine2."Document No.", SalesHeader."No.");
                         SalesLine2.DeleteAll();
                         SalesHeader.Delete();
+                        // if SalesHeader.Delete() then;
                     end else begin
-                        SalesLine.SetRange(SalesLine."Document Type", SalesHeader."Document Type");
+                        SalesLine.SetRange(SalesLine."Document Type", SalesHeader."Document Type"::Order);
                         SalesLine.SetRange(SalesLine."Document No.", SalesHeader."No.");
                         SalesLine.DeleteAll();
-                        if SalesLine3.FindFirst() Then
-                            repeat
-                                SalesLine := SalesLine3;
-                                SalesLine.Insert();
-
-                            until SalesLine3.Next() = 0;
-                        SalesHeader := SalesHeader3;
-                        SalesHeader.Insert();
                         Commit();
                         Error(GetLastErrorText(false));
                     end;
@@ -411,17 +448,17 @@ codeunit 50003 ControldeEventos
                     SalesBatchPostMgt.SetPostingCodeunitId(0);
                 end else begin
 
-                    SalesLine.SetRange(SalesLine."Document Type", SalesHeader."Document Type");
+                    SalesLine.SetRange(SalesLine."Document Type", SalesHeader."Document Type"::Order);
                     SalesLine.SetRange(SalesLine."Document No.", SalesHeader."No.");
                     SalesLine.DeleteAll();
-                    if SalesLine3.FindFirst() Then
-                        repeat
-                            SalesLine := SalesLine3;
-                            SalesLine.Insert();
+                    // if SalesLine3.FindFirst() Then
+                    //     repeat
+                    //         SalesLine := SalesLine3;
+                    //         SalesLine.Insert();
 
-                        until SalesLine3.Next() = 0;
-                    SalesHeader := SalesHeader3;
-                    SalesHeader.Insert();
+                    //     until SalesLine3.Next() = 0;
+                    // SalesHeader := SalesHeader3;
+                    // SalesHeader.Insert();
                     Commit();
                     Error(GetLastErrorText(false));
                     SalesBatchPostMgt.SetPostingCodeunitId(0);
@@ -433,22 +470,64 @@ codeunit 50003 ControldeEventos
 
     end;
 
-    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Batch Processing Mgt.", 'OnCustomProcessing', '', false, false)]
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Document Attachment Mgmt", OnBeforeDocAttachForPostedSalesDocs, '', false, false)]
+    local procedure OnBeforeDocAttachForPostedSalesDocs(var SalesHeader: Record "Sales Header"; var SalesInvoiceHeader: Record "Sales Invoice Header"; var SalesCrMemoHeader: Record "Sales Cr.Memo Header"; var IsHandled: Boolean)
+    begin
+        if SalesHeader."Albarán" = true Then IsHandled := true;
+    end;
+
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Sales-Post", OnAfterUpdateShippingNo, '', false, false)]
+    local procedure OnAfterUpdateShippingNo(var SalesHeader: Record "Sales Header"; PreviewMode: Boolean; var ModifyHeader: Boolean)
+    var
+        SalesSetup: Record "Sales & Receivables Setup";
+        NoSeries: Codeunit "No. Series";
+        DateOrderSeriesUsed: Boolean;
+        SalesShptHeader: Record "Sales Shipment Header";
+        SalesShptHeaderConflictErr: Label 'Shipping No. %1 is already used.', Comment = '%1 = Shipping No.';
+    begin
+        if SalesHeader."Albarán" = true Then begin
+            if not PreviewMode then begin
+                ResetPostingNoSeriesFromSetup(SalesHeader."Shipping No. Series", SalesSetup."Posted Shipment Nos.");
+                SalesHeader.TestField("Shipping No. Series");
+                SalesHeader."Shipping No." := NoSeries.GetNextNo(SalesHeader."Shipping No. Series", SalesHeader."Posting Date");
+                ModifyHeader := true;
+                if NoSeries.IsNoSeriesInDateOrder(SalesHeader."Shipping No. Series") then
+                    DateOrderSeriesUsed := true;
+                // Check for posting conflicts.
+                if SalesShptHeader.Get(SalesHeader."Shipping No.") then
+                    Error(SalesShptHeaderConflictErr, SalesHeader."Shipping No.");
+            end;
+        end;
+    end;
+
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Sales-Post", OnBeforeDeleteAfterPosting, '', false, false)]
+    local procedure OnBeforeDeleteAfterPosting(var SalesHeader: Record "Sales Header"; var SalesInvoiceHeader: Record "Sales Invoice Header"; var SalesCrMemoHeader: Record "Sales Cr.Memo Header"; var SkipDelete: Boolean; CommitIsSuppressed: Boolean; EverythingInvoiced: Boolean; var TempSalesLineGlobal: Record "Sales Line" temporary)
+    begin
+        if SalesHeader."Albarán" = true Then SkipDelete := true;
+    end;
+
+    local procedure ResetPostingNoSeriesFromSetup(var PostingNoSeries: Code[20]; SetupNoSeries: Code[20])
+    begin
+        if (PostingNoSeries = '') and (SetupNoSeries <> '') then
+            PostingNoSeries := SetupNoSeries;
+    end;
+
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Batch Processing Mgt.", OnCustomProcessing, '', false, false)]
     local procedure OnCustomProcessing(var RecRef: RecordRef; var Handled: Boolean; var KeepParameters: Boolean)
     var
         Rid: RecordId;
-        SalesLine: Record 37;
-        SalesSLine: Record 111;
-        SalesLine2: Record 37;
-        SalesLine3: Record 37 temporary;
+        SalesLine: Record "Sales Line";
+        SalesSLine: Record "Sales Shipment Line";
+        SalesLine2: Record "Sales Line";
+        SalesLine3: Record "Sales Line" temporary;
         SalesComentLine: Record "Sales Comment Line";
         SalesComentLine2: Record "Sales Comment Line";
         SalesHeader2: Record "Sales Header";
         SalesHeader3: Record "Sales Header" temporary;
-        C80: Codeunit 80;
+        C80: Codeunit "Sales-Post";
         Contab: Codeunit ContabAlb;
-        Alb: Record 110;
-        Setup: Record 311;
+        Alb: Record "Sales Shipment Header";
+        SalesSetup: Record "Sales & Receivables Setup";
         Cust: Record Customer;
         SalesHeader: Record "Sales Header";
     begin
@@ -457,8 +536,8 @@ codeunit 50003 ControldeEventos
             RecRef.SetTable(SalesHeader);
         end else
             exit;
-        Setup.Get;
-        if Setup."Activar Cont a 0" = false then exit;
+        SalesSetup.Get;
+        if SalesSetup."Activar Cont a 0" = false then exit;
         if not SalesHeader.Invoice then exit;
 
 
@@ -481,28 +560,20 @@ codeunit 50003 ControldeEventos
                     SalesLine2."Document Type" := SalesLine."Document Type"::Order;
                     SalesLine2."Qty. to Invoice" := 0;
                     SalesLine2."Qty. to Ship" := SalesLine.Quantity;
-                    SalesLine2."Qty. to Invoice (Base)" := SalesLine."Quantity (Base)";
+                    SalesLine2."Qty. to Ship (Base)" := SalesLine."Quantity (Base)";
                     SalesLine2."Qty. to Invoice (Base)" := 0;
                     SalesLine2."Job No." := '';
                     SalesLine2.Insert();
-                    SalesLine3 := SalesLine;
-                    SalesLine3.Insert();
+
                 until SalesLine.Next() = 0;
-            SalesLine.DeleteAll();
-            if SalesHeader2.get(SalesHeader2."Document Type"::Order, SalesHeader."No.") then
-                SalesHeader2.Delete();
-            SalesHeader2 := SalesHeader;
-            SalesHeader2."Document Type" := SalesHeader."Document Type"::Order;
-            SalesHeader2.Ship := true;
-            SalesHeader2.Invoice := false;
-            SalesHeader2.Insert();
-            SalesHeader3 := SalesHeader;
-            SalesHeader3.Insert();
-            SalesHeader.Delete();
-            SalesHeader := SalesHeader2;
+            BorrarAlbaranAnterior(SalesHeader);
+            SalesHeader.Ship := true;
+            SalesHeader.Invoice := false;
+            SalesHeader."Albarán" := true;
+            SalesHeader.Modify();
             Commit();
-            SalesHeader.SetRange(SalesHeader."No.", SalesHeader."No.");
-            SalesHeader.SetRange(SalesHeader."Document Type", SalesHeader."Document Type"::Order);
+            //SalesHeader.SetRange(SalesHeader."No.", SalesHeader."No.");
+            //SalesHeader.SetRange(SalesHeader."Document Type", SalesHeader."Document Type"::Order);
             if C80.Run(SalesHeader) then begin
                 alb.Get(salesheader."Last Shipping No.");
                 Alb.SetRange("No.", SalesHeader."Last Shipping No.");
@@ -518,12 +589,11 @@ codeunit 50003 ControldeEventos
                     until SalesSLine.Next() = 0;
                 commit;
                 If Contab.ContaAlbVenta(SalesHeader, true) Then Begin
-                    SalesLine2.SetRange(SalesLine2."Document Type", SalesLine2."Document Type"::Order);
                     SalesLine2.SetRange(SalesLine2."Document No.", SalesHeader."No.");
                     SalesLine2.DeleteAll();
-                    SalesHeader.Delete();
+                    SalesHeader.delete;
                 end else begin
-                    SalesLine.SetRange(SalesLine."Document Type", SalesHeader."Document Type");
+                    SalesLine.SetRange(SalesLine."Document Type", SalesHeader."Document Type"::Order);
                     SalesLine.SetRange(SalesLine."Document No.", SalesHeader."No.");
                     SalesLine.DeleteAll();
                     if SalesLine3.FindFirst() Then
@@ -532,8 +602,6 @@ codeunit 50003 ControldeEventos
                             SalesLine.Insert();
 
                         until SalesLine3.Next() = 0;
-                    SalesHeader := SalesHeader3;
-                    SalesHeader.Insert();
                     Commit();
                     Error(GetLastErrorText(false));
 
@@ -541,17 +609,9 @@ codeunit 50003 ControldeEventos
                 //Error('Proceso Concluido');
             end else begin
 
-                SalesLine.SetRange(SalesLine."Document Type", SalesHeader."Document Type");
+                SalesLine.SetRange(SalesLine."Document Type", SalesHeader."Document Type"::Order);
                 SalesLine.SetRange(SalesLine."Document No.", SalesHeader."No.");
                 SalesLine.DeleteAll();
-                if SalesLine3.FindFirst() Then
-                    repeat
-                        SalesLine := SalesLine3;
-                        SalesLine.Insert();
-
-                    until SalesLine3.Next() = 0;
-                SalesHeader := SalesHeader3;
-                SalesHeader.Insert();
                 Commit();
                 Error(GetLastErrorText(false));
             end;
@@ -686,6 +746,26 @@ codeunit 50003 ControldeEventos
             if Job.FindFirst() then
                 Page.Run(Page::"Job Card", Job);
         end;
+    end;
+
+    /// <summary>
+    /// Borra el albarán generado en un intento anterior que no llegó a contabilizarse.
+    /// </summary>
+    /// <param name="SalesHeader">Cabecera de venta.</param>
+    procedure BorrarAlbaranAnterior(SalesHeader: Record "Sales Header")
+    var
+        AlbAnterior: Record "Sales Shipment Header";
+        AlbAnteriorLine: Record "Sales Shipment Line";
+    begin
+        if SalesHeader."Last Shipping No." = '' then
+            exit;
+        if not AlbAnterior.Get(SalesHeader."Last Shipping No.") then
+            exit;
+        if AlbAnterior."Albarán Venta" then
+            exit;
+        AlbAnteriorLine.SetRange("Document No.", AlbAnterior."No.");
+        AlbAnteriorLine.DeleteAll();
+        AlbAnterior.Delete();
     end;
 
     [EventSubscriber(ObjectType::Page, Page::"Posted Sales Invoice - Update", OnAfterRecordIsChanged, '', false, false)]

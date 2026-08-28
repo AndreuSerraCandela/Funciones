@@ -681,6 +681,7 @@ Codeunit 50014 ContabAlb
         lClcControldeProcesos: Codeunit ControlProcesos;
         ltCompany: Text[30];
         rRel: Record "Relación Grupos";
+        DesgloseSimple: Codeunit "Desglose Reservas Simple";
     Begin
         WITH pSalesHeader DO BEGIN
             lSalesShptLine.SETRANGE(lSalesShptLine."Document No.", "Posting No.");
@@ -729,8 +730,12 @@ Codeunit 50014 ContabAlb
                                 lSalesInvoiceLineTMP."Shortcut Dimension 4 Code" := lResource."Global Dimension 4 Code";
                                 lSalesInvoiceLineTMP."Shortcut Dimension 5 Code" := lResource."Global Dimension 5 Code";
 
-                            END else
+                            END else begin
+                                // La empresa de las reservas la marca el recurso, no la del albarán heredada en la línea.
+                                lSalesInvoiceLineTMP."Empresa Origen" := '';
+                                lSalesInvoiceLineTMP."Proyecto Origen" := '';
                                 ProyectoEmpresa(lJob, lSalesInvLineTMPo."Job No.", pSalesHeader."Nº Proyecto");
+                            end;
                         END;
                     END;
                     lSalesInvoiceLineTMP.Recurso := lSalesInvoiceLineTMP."No.";
@@ -741,167 +746,173 @@ Codeunit 50014 ContabAlb
                     ltCompany := CompanyName;
                 UNTIL lSalesInvLineTMPo.NEXT = 0;
 
-            //Recorro la tabla de lineas de factura para buscar si tiene recursos agrupadod
-            lSalesInvoiceLineTMP.SETRANGE(lSalesInvoiceLineTMP."Document No.", "Posting No.");
-            liLinea := 10000;
-            if lSalesInvoiceLineTMP.FINDFIRST THEN
-                REPEAT
-                    if lSalesInvoiceLineTMP."Empresa Origen" <> '' THEN BEGIN
-                        lReserva.CHANGECOMPANY(lSalesInvoiceLineTMP."Empresa Origen");
-                        lCJob := lSalesInvoiceLineTMP."Proyecto Origen";
-                        lJob.ChangeCompany(lSalesInvoiceLineTMP."Empresa Origen");
-                        lResource.CHANGECOMPANY(lSalesInvoiceLineTMP."Empresa Origen");
-                        ltCompany := lSalesInvoiceLineTMP."Empresa Origen";
-                        if NOT lResource.GET(lSalesInvoiceLineTMP."No.") THEN lResource.INIT;
-                        gRecursoAgrupado := lResource."Recurso Agrupado";
-                    END ELSE BEGIN
-                        lReserva.CHANGECOMPANY(COMPANYNAME);
-                        lJob.ChangeCompany(Companyname);
-                        lResource.CHANGECOMPANY(COMPANYNAME);
-                        ltCompany := CompanyName;
-                        if NOT lResource.GET(lSalesInvoiceLineTMP."No.") THEN lResource.INIT;
-                        gRecursoAgrupado := lResource."Recurso Agrupado";
-                        lCJob := "Nº proyecto";
-                    END;
-                    lReserva.RESET;
-                    lReserva.SETCURRENTKEY(lReserva."Nº Proyecto", lReserva."Recurso Agrupado");
-                    If gRecursoAgrupado then begin
-                        lReserva.SETRANGE(lReserva."Recurso Agrupado", lSalesInvoiceLineTMP."No.");
-                        lReserva.SETRANGE(lReserva."Linea Agrupado", lSalesInvoiceLineTMP."Line No.");
-                    end;
-                    lReserva.SETRANGE(lReserva."Nº Proyecto", lCJob);
-                    IF NOT lReserva.FINDFIRST THEN lReserva.SETRANGE(lReserva."Linea Agrupado");
-                    lReserva.SETFILTER(lReserva."Fecha inicio", '<=%1', lSalesInvoiceLineTMP."Fecha Final recurso");
-                    lReserva.SETFILTER(lReserva."Fecha Fin", '>=%1', lSalesInvoiceLineTMP."Fecha inicial recurso");
-                    gDTotalliDiasReservas[1] := 0;
-                    // Hay que comprobar si el contrato es de fechas flexibles
-
-                    lJob.GET(lCJob);
-                    If NOT lReserva.FINDFIRST Then lJob."Fechas Flexibles" := true;
-                    if lJob."Fechas Flexibles" THEN BEGIN
+            if UsarDesgloseReservasSimple() then
+                DesgloseSimple.DesglosarVenta(
+                    lSalesInvoiceLineTMP, lSalesInvoiceLineTMPt2,
+                    CompanyName, "Nº Proyecto", pSalesHeader."Currency Code", pSalesHeader."Nº Proyecto")
+            else begin
+                //Recorro la tabla de lineas de factura para buscar si tiene recursos agrupadod
+                lSalesInvoiceLineTMP.SETRANGE(lSalesInvoiceLineTMP."Document No.", "Posting No.");
+                liLinea := 10000;
+                if lSalesInvoiceLineTMP.FINDFIRST THEN
+                    REPEAT
+                        if lSalesInvoiceLineTMP."Empresa Origen" <> '' THEN BEGIN
+                            lReserva.CHANGECOMPANY(lSalesInvoiceLineTMP."Empresa Origen");
+                            lCJob := lSalesInvoiceLineTMP."Proyecto Origen";
+                            lJob.ChangeCompany(lSalesInvoiceLineTMP."Empresa Origen");
+                            lResource.CHANGECOMPANY(lSalesInvoiceLineTMP."Empresa Origen");
+                            ltCompany := lSalesInvoiceLineTMP."Empresa Origen";
+                            if NOT lResource.GET(lSalesInvoiceLineTMP."No.") THEN lResource.INIT;
+                            gRecursoAgrupado := lResource."Recurso Agrupado";
+                        END ELSE BEGIN
+                            lReserva.CHANGECOMPANY(COMPANYNAME);
+                            lJob.ChangeCompany(Companyname);
+                            lResource.CHANGECOMPANY(COMPANYNAME);
+                            ltCompany := CompanyName;
+                            if NOT lResource.GET(lSalesInvoiceLineTMP."No.") THEN lResource.INIT;
+                            gRecursoAgrupado := lResource."Recurso Agrupado";
+                            lCJob := "Nº proyecto";
+                        END;
+                        lReserva.RESET;
+                        lReserva.SETCURRENTKEY(lReserva."Nº Proyecto", lReserva."Recurso Agrupado");
+                        If gRecursoAgrupado then begin
+                            lReserva.SETRANGE(lReserva."Recurso Agrupado", lSalesInvoiceLineTMP."No.");
+                            lReserva.SETRANGE(lReserva."Linea Agrupado", lSalesInvoiceLineTMP."Line No.");
+                        end;
+                        lReserva.SETRANGE(lReserva."Nº Proyecto", lCJob);
+                        IF NOT lReserva.FINDFIRST THEN lReserva.SETRANGE(lReserva."Linea Agrupado");
+                        lReserva.SETFILTER(lReserva."Fecha inicio", '<=%1', lSalesInvoiceLineTMP."Fecha Final recurso");
+                        lReserva.SETFILTER(lReserva."Fecha Fin", '>=%1', lSalesInvoiceLineTMP."Fecha inicial recurso");
+                        gDTotalliDiasReservas[1] := 0;
                         // Hay que comprobar si el contrato es de fechas flexibles
-                        lReserva.SETRANGE(lReserva."Fecha inicio");
-                        lReserva.SETRANGE(lReserva."Fecha Fin");
-                        lReserva.SETRANGE(lReserva."Linea Agrupado");
-                    END;
-                    if (gRecursoAgrupado) AND (NOT lReserva.FINDFIRST) THEN
-                        ERROR(glErrorAgrupado, lResource."No.", lSalesInvoiceLineTMP."Empresa Origen", lCJob, lSalesInvoiceLineTMP."Fecha inicial recurso", lSalesInvoiceLineTMP."Fecha Final recurso");
-                    if gRecursoAgrupado THEN lbAgrupado := TRUE else lbAgrupado := False;
 
-                    //recupero las fechas
-                    if (lReserva.FINDFIRST) And (gRecursoAgrupado) THEN
-                        REPEAT
-                            iNumeroReservas := iNumeroReservas + 1;
-                            ldFI := lReserva."Fecha inicio";
-                            ldFF := lReserva."Fecha Fin";
-                            if ldFI <= lSalesInvoiceLineTMP."Fecha inicial recurso" THEN
-                                ldFI := lSalesInvoiceLineTMP."Fecha inicial recurso";
-                            ldFF := lReserva."Fecha Fin";
-                            if ldFF >= lSalesInvoiceLineTMP."Fecha Final recurso" THEN
-                                ldFF := lSalesInvoiceLineTMP."Fecha Final recurso";
-                            liDiasReserva := ldFF - ldFI;
-                            if liDiasReserva = 0 THEN liDiasReserva := 1;
-                            gDTotalliDiasReservas[1] := gDTotalliDiasReservas[1] + liDiasReserva;
-                        UNTIL lReserva.NEXT = 0;
-                    //if lJob."Fechas Flexibles" THEN gDTotalliDiasReservas[1] := lReserva.Count;
-                    iNumeroReservas := 0;
-                    if gDTotalliDiasReservas[1] = 0 THEN gDTotalliDiasReservas[1] := 1;
-                    if (lReserva.FINDFIRST) And (gRecursoAgrupado) THEN BEGIN
-                        REPEAT
-                            iNumeroReservas := iNumeroReservas + 1;
-                            ldFI := lReserva."Fecha inicio";
-                            ldFF := lReserva."Fecha Fin";
-                            if ldFI <= lSalesInvoiceLineTMP."Fecha inicial recurso" THEN
-                                ldFI := lSalesInvoiceLineTMP."Fecha inicial recurso";
-                            ldFF := lReserva."Fecha Fin";
-                            if ldFF >= lSalesInvoiceLineTMP."Fecha Final recurso" THEN
-                                ldFF := lSalesInvoiceLineTMP."Fecha Final recurso";
-                            //calculo el número de dias
-                            liDiasReserva := ldFF - ldFI;
-                            // if lJob."Fechas Flexibles" THEN begin
-                            //     ldFF := lSalesInvoiceLineTMP."Fecha Final recurso";
-                            //     ldFI := lSalesInvoiceLineTMP."Fecha inicial recurso";
-                            //     liDiasReserva := ldFF - ldFI;
-                            // end;
-                            if liDiasReserva = 0 THEN liDiasReserva := 1;
+                        lJob.GET(lCJob);
+                        If NOT lReserva.FINDFIRST Then lJob."Fechas Flexibles" := true;
+                        if lJob."Fechas Flexibles" THEN BEGIN
+                            // Hay que comprobar si el contrato es de fechas flexibles
+                            lReserva.SETRANGE(lReserva."Fecha inicio");
+                            lReserva.SETRANGE(lReserva."Fecha Fin");
+                            lReserva.SETRANGE(lReserva."Linea Agrupado");
+                        END;
+                        if (gRecursoAgrupado) AND (NOT lReserva.FINDFIRST) THEN
+                            ERROR(glErrorAgrupado, lResource."No.", lSalesInvoiceLineTMP."Empresa Origen", lCJob, lSalesInvoiceLineTMP."Fecha inicial recurso", lSalesInvoiceLineTMP."Fecha Final recurso");
+                        if gRecursoAgrupado THEN lbAgrupado := TRUE else lbAgrupado := False;
+
+                        //recupero las fechas
+                        if (lReserva.FINDFIRST) And (gRecursoAgrupado) THEN
+                            REPEAT
+                                iNumeroReservas := iNumeroReservas + 1;
+                                ldFI := lReserva."Fecha inicio";
+                                ldFF := lReserva."Fecha Fin";
+                                if ldFI <= lSalesInvoiceLineTMP."Fecha inicial recurso" THEN
+                                    ldFI := lSalesInvoiceLineTMP."Fecha inicial recurso";
+                                ldFF := lReserva."Fecha Fin";
+                                if ldFF >= lSalesInvoiceLineTMP."Fecha Final recurso" THEN
+                                    ldFF := lSalesInvoiceLineTMP."Fecha Final recurso";
+                                liDiasReserva := ldFF - ldFI;
+                                if liDiasReserva = 0 THEN liDiasReserva := 1;
+                                gDTotalliDiasReservas[1] := gDTotalliDiasReservas[1] + liDiasReserva;
+                            UNTIL lReserva.NEXT = 0;
+                        //if lJob."Fechas Flexibles" THEN gDTotalliDiasReservas[1] := lReserva.Count;
+                        iNumeroReservas := 0;
+                        if gDTotalliDiasReservas[1] = 0 THEN gDTotalliDiasReservas[1] := 1;
+                        if (lReserva.FINDFIRST) And (gRecursoAgrupado) THEN BEGIN
+                            REPEAT
+                                iNumeroReservas := iNumeroReservas + 1;
+                                ldFI := lReserva."Fecha inicio";
+                                ldFF := lReserva."Fecha Fin";
+                                if ldFI <= lSalesInvoiceLineTMP."Fecha inicial recurso" THEN
+                                    ldFI := lSalesInvoiceLineTMP."Fecha inicial recurso";
+                                ldFF := lReserva."Fecha Fin";
+                                if ldFF >= lSalesInvoiceLineTMP."Fecha Final recurso" THEN
+                                    ldFF := lSalesInvoiceLineTMP."Fecha Final recurso";
+                                //calculo el número de dias
+                                liDiasReserva := ldFF - ldFI;
+                                // if lJob."Fechas Flexibles" THEN begin
+                                //     ldFF := lSalesInvoiceLineTMP."Fecha Final recurso";
+                                //     ldFI := lSalesInvoiceLineTMP."Fecha inicial recurso";
+                                //     liDiasReserva := ldFF - ldFI;
+                                // end;
+                                if liDiasReserva = 0 THEN liDiasReserva := 1;
+                                lSalesInvoiceLineTMPt := lSalesInvoiceLineTMP;
+                                lSalesInvoiceLineTMPt."Line No." := liLinea;//lSalesInvoiceLineTMPt."Line No."+b;
+                                lSalesInvoiceLineTMPt."No." := lReserva."Nº Recurso";
+                                lSalesInvoiceLineTMPt.Quantity := lSalesInvoiceLineTMP.Quantity;
+                                lSalesInvoiceLineTMPt."Unit Price" := Redondear(lSalesInvoiceLineTMP."Unit Price" / gDTotalliDiasReservas[1] * liDiasReserva, TRUE, pSalesHeader);
+                                lSalesInvoiceLineTMPt."Unit Cost (LCY)" := Redondear(lSalesInvoiceLineTMP."Unit Cost (LCY)" / gDTotalliDiasReservas[1] * liDiasReserva, TRUE, pSalesHeader);
+                                lSalesInvoiceLineTMPt."Line Discount Amount" := Redondear(lSalesInvoiceLineTMP."Line Discount Amount" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pSalesHeader);
+                                lSalesInvoiceLineTMPt."Pmt. Discount Amount" := Redondear(lSalesInvoiceLineTMP."Pmt. Discount Amount" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pSalesHeader);
+                                lSalesInvoiceLineTMPt.Amount := Redondear(lSalesInvoiceLineTMP.Amount / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pSalesHeader);
+                                lSalesInvoiceLineTMPt."Amount Including VAT" := Redondear(lSalesInvoiceLineTMP."Amount Including VAT" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pSalesHeader);
+                                lSalesInvoiceLineTMPt."Line Amount" := Redondear(lSalesInvoiceLineTMP."Line Amount" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pSalesHeader);
+                                if lSalesInvoiceLineTMP."Empresa Origen" <> '' THEN BEGIN
+                                    lResource.CHANGECOMPANY(lSalesInvoiceLineTMP."Empresa Origen");
+                                    ltCompany := lSalesInvoiceLineTMP."Empresa Origen";
+                                END ELSE BEGIN
+                                    lResource.CHANGECOMPANY(COMPANYNAME);
+                                    ltCompany := CompanyName;
+                                END;
+                                if NOT lResource.GET(lReserva."Nº Recurso") THEN BEGIN
+                                    lResource.RESET;
+                                    lResource.CHANGECOMPANY(COMPANYNAME);
+                                    ltCompany := CompanyName;
+                                    if Not lResource.GET(lReserva."Nº Recurso") then lResource.Init();
+                                END;
+                                lSalesInvoiceLineTMPt."Shortcut Dimension 1 Code" := lResource."Global Dimension 1 Code";
+                                lSalesInvoiceLineTMPt."Shortcut Dimension 2 Code" := lResource."Global Dimension 2 Code";
+                                lSalesInvoiceLineTMPt."Shortcut Dimension 3 Code" := lResource."Global Dimension 3 Code";
+                                lSalesInvoiceLineTMPt."Shortcut Dimension 4 Code" := lResource."Global Dimension 4 Code";
+                                lSalesInvoiceLineTMPt."Shortcut Dimension 5 Code" := lResource."Global Dimension 5 Code";
+                                If ltCompany <> CompanyName THEN BEGIN
+                                    rRel.SETRANGE(rRel."Empresa Origen", ltCompany);
+                                    rRel.SETRANGE(rRel."Grupo Contable Origen", lResource."Gen. Prod. Posting Group");
+                                    rRel.SETRANGE(rRel."Empresa Destino", COMPANYNAME);
+                                    if rRel.FINDFIRST THEN
+                                        lResource."Gen. Prod. Posting Group" := rRel."Grupo Contable Destino"
+                                END;
+                                if lResource."Gen. Prod. Posting Group" <> '' Then
+                                    lSalesInvoiceLineTMPt."Gen. Prod. Posting Group" := lResource."Gen. Prod. Posting Group";
+                                lSalesInvoiceLineTMPt."Dimension Set ID" := lclcControldeProcesos.GetDefaultDimID2(lResource."Global Dimension 1 Code", lResource."Global Dimension 2 Code",
+                                    lResource."Global Dimension 3 Code", lResource."Global Dimension 4 Code", lResource."Global Dimension 5 Code", CompanyName);
+                                lSalesInvoiceLineTMPt."Recurso agrupado" := lbAgrupado;
+                                lSalesInvoiceLineTMPt.INSERT;
+                                liLinea := liLinea + 10000;
+                            UNTIL lReserva.NEXT = 0;
+                        END ELSE BEGIN
+                            //si no es recurso agrupado inserto igualmente la línea
                             lSalesInvoiceLineTMPt := lSalesInvoiceLineTMP;
-                            lSalesInvoiceLineTMPt."Line No." := liLinea;//lSalesInvoiceLineTMPt."Line No."+b;
-                            lSalesInvoiceLineTMPt."No." := lReserva."Nº Recurso";
-                            lSalesInvoiceLineTMPt.Quantity := lSalesInvoiceLineTMP.Quantity;
-                            lSalesInvoiceLineTMPt."Unit Price" := Redondear(lSalesInvoiceLineTMP."Unit Price" / gDTotalliDiasReservas[1] * liDiasReserva, TRUE, pSalesHeader);
-                            lSalesInvoiceLineTMPt."Unit Cost (LCY)" := Redondear(lSalesInvoiceLineTMP."Unit Cost (LCY)" / gDTotalliDiasReservas[1] * liDiasReserva, TRUE, pSalesHeader);
-                            lSalesInvoiceLineTMPt."Line Discount Amount" := Redondear(lSalesInvoiceLineTMP."Line Discount Amount" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pSalesHeader);
-                            lSalesInvoiceLineTMPt."Pmt. Discount Amount" := Redondear(lSalesInvoiceLineTMP."Pmt. Discount Amount" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pSalesHeader);
-                            lSalesInvoiceLineTMPt.Amount := Redondear(lSalesInvoiceLineTMP.Amount / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pSalesHeader);
-                            lSalesInvoiceLineTMPt."Amount Including VAT" := Redondear(lSalesInvoiceLineTMP."Amount Including VAT" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pSalesHeader);
-                            lSalesInvoiceLineTMPt."Line Amount" := Redondear(lSalesInvoiceLineTMP."Line Amount" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pSalesHeader);
-                            if lSalesInvoiceLineTMP."Empresa Origen" <> '' THEN BEGIN
-                                lResource.CHANGECOMPANY(lSalesInvoiceLineTMP."Empresa Origen");
-                                ltCompany := lSalesInvoiceLineTMP."Empresa Origen";
-                            END ELSE BEGIN
-                                lResource.CHANGECOMPANY(COMPANYNAME);
-                                ltCompany := CompanyName;
-                            END;
-                            if NOT lResource.GET(lReserva."Nº Recurso") THEN BEGIN
+                            lSalesInvoiceLineTMPt."Line No." := liLinea;
+                            if NOT lResource.GET(lSalesInvoiceLineTMPt."No.") THEN BEGIN
                                 lResource.RESET;
                                 lResource.CHANGECOMPANY(COMPANYNAME);
                                 ltCompany := CompanyName;
-                                if Not lResource.GET(lReserva."Nº Recurso") then lResource.Init();
-                            END;
-                            lSalesInvoiceLineTMPt."Shortcut Dimension 1 Code" := lResource."Global Dimension 1 Code";
-                            lSalesInvoiceLineTMPt."Shortcut Dimension 2 Code" := lResource."Global Dimension 2 Code";
-                            lSalesInvoiceLineTMPt."Shortcut Dimension 3 Code" := lResource."Global Dimension 3 Code";
-                            lSalesInvoiceLineTMPt."Shortcut Dimension 4 Code" := lResource."Global Dimension 4 Code";
-                            lSalesInvoiceLineTMPt."Shortcut Dimension 5 Code" := lResource."Global Dimension 5 Code";
-                            If ltCompany <> CompanyName THEN BEGIN
-                                rRel.SETRANGE(rRel."Empresa Origen", ltCompany);
-                                rRel.SETRANGE(rRel."Grupo Contable Origen", lResource."Gen. Prod. Posting Group");
-                                rRel.SETRANGE(rRel."Empresa Destino", COMPANYNAME);
-                                if rRel.FINDFIRST THEN
-                                    lResource."Gen. Prod. Posting Group" := rRel."Grupo Contable Destino"
-                            END;
-                            if lResource."Gen. Prod. Posting Group" <> '' Then
-                                lSalesInvoiceLineTMPt."Gen. Prod. Posting Group" := lResource."Gen. Prod. Posting Group";
-                            lSalesInvoiceLineTMPt."Dimension Set ID" := lclcControldeProcesos.GetDefaultDimID2(lResource."Global Dimension 1 Code", lResource."Global Dimension 2 Code",
-                                lResource."Global Dimension 3 Code", lResource."Global Dimension 4 Code", lResource."Global Dimension 5 Code", CompanyName);
-                            lSalesInvoiceLineTMPt."Recurso agrupado" := lbAgrupado;
-                            lSalesInvoiceLineTMPt.INSERT;
-                            liLinea := liLinea + 10000;
-                        UNTIL lReserva.NEXT = 0;
-                    END ELSE BEGIN
-                        //si no es recurso agrupado inserto igualmente la línea
-                        lSalesInvoiceLineTMPt := lSalesInvoiceLineTMP;
-                        lSalesInvoiceLineTMPt."Line No." := liLinea;
-                        if NOT lResource.GET(lSalesInvoiceLineTMPt."No.") THEN BEGIN
-                            lResource.RESET;
-                            lResource.CHANGECOMPANY(COMPANYNAME);
-                            ltCompany := CompanyName;
-                        end;
-                        If lResource.GET(lSalesInvoiceLineTMPt."No.") THEN BEGIN
+                            end;
+                            If lResource.GET(lSalesInvoiceLineTMPt."No.") THEN BEGIN
 
-                            lSalesInvoiceLineTMPt."Shortcut Dimension 1 Code" := lResource."Global Dimension 1 Code";
-                            lSalesInvoiceLineTMPt."Shortcut Dimension 2 Code" := lResource."Global Dimension 2 Code";
-                            lSalesInvoiceLineTMPt."Shortcut Dimension 3 Code" := lResource."Global Dimension 3 Code";
-                            lSalesInvoiceLineTMPt."Shortcut Dimension 4 Code" := lResource."Global Dimension 4 Code";
-                            lSalesInvoiceLineTMPt."Shortcut Dimension 5 Code" := lResource."Global Dimension 5 Code";
-                            If ltCompany <> CompanyName THEN BEGIN
-                                rRel.SETRANGE(rRel."Empresa Origen", ltCompany);
-                                rRel.SETRANGE(rRel."Grupo Contable Origen", lResource."Gen. Prod. Posting Group");
-                                rRel.SETRANGE(rRel."Empresa Destino", COMPANYNAME);
-                                if rRel.FINDFIRST THEN
-                                    lResource."Gen. Prod. Posting Group" := rRel."Grupo Contable Destino"
-                            END;
-                            if lResource."Gen. Prod. Posting Group" <> '' Then
-                                lSalesInvoiceLineTMPt."Gen. Prod. Posting Group" := lResource."Gen. Prod. Posting Group";
-                            lSalesInvoiceLineTMPt."Dimension Set ID" := lclcControldeProcesos.GetDefaultDimID2(lResource."Global Dimension 1 Code", lResource."Global Dimension 2 Code",
-                                lResource."Global Dimension 3 Code", lResource."Global Dimension 4 Code", lResource."Global Dimension 5 Code", CompanyName);
-                        end;
-                        if lSalesInvoiceLineTMPt.INSERT THEN;
-                        liLinea := liLinea + 10000;
-                    END;
-                UNTIL lSalesInvoiceLineTMP.NEXT = 0;
-            // Ahora busco si es de producción
-            Produccion(lSalesInvoiceLineTMPt, lSalesInvoiceLineTMPt2, lResource, "Nº Proyecto", lbAgrupado, pSalesHeader."Currency Code");
+                                lSalesInvoiceLineTMPt."Shortcut Dimension 1 Code" := lResource."Global Dimension 1 Code";
+                                lSalesInvoiceLineTMPt."Shortcut Dimension 2 Code" := lResource."Global Dimension 2 Code";
+                                lSalesInvoiceLineTMPt."Shortcut Dimension 3 Code" := lResource."Global Dimension 3 Code";
+                                lSalesInvoiceLineTMPt."Shortcut Dimension 4 Code" := lResource."Global Dimension 4 Code";
+                                lSalesInvoiceLineTMPt."Shortcut Dimension 5 Code" := lResource."Global Dimension 5 Code";
+                                If ltCompany <> CompanyName THEN BEGIN
+                                    rRel.SETRANGE(rRel."Empresa Origen", ltCompany);
+                                    rRel.SETRANGE(rRel."Grupo Contable Origen", lResource."Gen. Prod. Posting Group");
+                                    rRel.SETRANGE(rRel."Empresa Destino", COMPANYNAME);
+                                    if rRel.FINDFIRST THEN
+                                        lResource."Gen. Prod. Posting Group" := rRel."Grupo Contable Destino"
+                                END;
+                                if lResource."Gen. Prod. Posting Group" <> '' Then
+                                    lSalesInvoiceLineTMPt."Gen. Prod. Posting Group" := lResource."Gen. Prod. Posting Group";
+                                lSalesInvoiceLineTMPt."Dimension Set ID" := lclcControldeProcesos.GetDefaultDimID2(lResource."Global Dimension 1 Code", lResource."Global Dimension 2 Code",
+                                    lResource."Global Dimension 3 Code", lResource."Global Dimension 4 Code", lResource."Global Dimension 5 Code", CompanyName);
+                            end;
+                            if lSalesInvoiceLineTMPt.INSERT THEN;
+                            liLinea := liLinea + 10000;
+                        END;
+                    UNTIL lSalesInvoiceLineTMP.NEXT = 0;
+                // Ahora busco si es de producción
+                Produccion(lSalesInvoiceLineTMPt, lSalesInvoiceLineTMPt2, lResource, "Nº Proyecto", lbAgrupado, pSalesHeader."Currency Code");
+            end;
             lSalesShptHdr.TransferFields(pSalesHeader);
             lSalesShptHdr."No." := pSalesHeader."Posting No.";
             lSalesShptHdr.INSERT;
@@ -1117,6 +1128,7 @@ Codeunit 50014 ContabAlb
         lcControldeProcesos: Codeunit ControlProcesos;
         ltCompany: Text[30];
         rRel: Record "Relación Grupos";
+        DesgloseSimple: Codeunit "Desglose Reservas Simple";
     Begin
         WITH pPurchaseHeader DO BEGIN
             lPurchRcptLine.SETRANGE(lPurchRcptLine."Document No.", "Posting No.");
@@ -1166,8 +1178,12 @@ Codeunit 50014 ContabAlb
                                 lPurchInvLineTMP."Shortcut Dimension 4 Code" := lResource."Global Dimension 4 Code";
                                 lPurchInvLineTMP."Shortcut Dimension 5 Code" := lResource."Global Dimension 5 Code";
 
-                            END else
+                            END else begin
+                                // La empresa de las reservas la marca el recurso, no la del albarán heredada en la línea.
+                                lPurchInvLineTMP."Empresa Origen" := '';
+                                lPurchInvLineTMP."Proyecto Origen" := '';
                                 ProyectoEmpresa(lJob, lPurchInvLineTMPo."Job No.", pPurchaseHeader."Nº Proyecto");
+                            end;
                         END;
                     END;
                     lPurchInvLineTMP.Recurso := lPurchInvLineTMP."No.";
@@ -1178,136 +1194,142 @@ Codeunit 50014 ContabAlb
                     ltCompany := CompanyName;
                 UNTIL lPurchInvLineTMPo.NEXT = 0;
 
-            //Recorro la tabla de liLineas de factura para buscar si tiene recursos agrupadod
-            lPurchInvLineTMP.SETRANGE(lPurchInvLineTMP."Document No.", "Posting No.");
-            liLinea := 10000;
-            if lPurchInvLineTMP.FINDFIRST THEN
-                REPEAT
-                    gRecursoAgrupado := false;
-                    if lPurchInvLineTMP."Empresa Origen" <> '' THEN BEGIN
-                        lReserva.CHANGECOMPANY(lPurchInvLineTMP."Empresa Origen");
-                        ltCompany := lPurchInvLineTMP."Empresa Origen";
-                        lCJob := lPurchInvLineTMP."Proyecto Origen";
-                        lJob.ChangeCompany(lPurchInvLineTMP."Empresa Origen");
-                        lResource.CHANGECOMPANY(lPurchInvLineTMP."Empresa Origen");
-                        if NOT lResource.GET(lPurchInvLineTMP."No.") THEN lResource.INIT;
-                        gRecursoAgrupado := lResource."Recurso Agrupado";
-                    END ELSE BEGIN
-                        lReserva.CHANGECOMPANY(COMPANYNAME);
-                        lJob.ChangeCompany(Companyname);
-                        lResource.CHANGECOMPANY(COMPANYNAME);
-                        ltCompany := CompanyName;
-                        if NOT lResource.GET(lPurchInvLineTMP."No.") THEN lResource.INIT;
-                        gRecursoAgrupado := lResource."Recurso Agrupado";
-                        lCJob := "Nº Proyecto";
-                    END;
-                    lReserva.RESET;
-                    lReserva.SETCURRENTKEY(lReserva."Nº Proyecto", lReserva."Recurso Agrupado");
+            if UsarDesgloseReservasSimple() then
+                DesgloseSimple.DesglosarCompra(
+                    lPurchInvLineTMP, lPurchInvLineTMPt2,
+                    CompanyName, "Nº Proyecto", pPurchaseHeader."Currency Code")
+            else begin
+                //Recorro la tabla de liLineas de factura para buscar si tiene recursos agrupadod
+                lPurchInvLineTMP.SETRANGE(lPurchInvLineTMP."Document No.", "Posting No.");
+                liLinea := 10000;
+                if lPurchInvLineTMP.FINDFIRST THEN
+                    REPEAT
+                        gRecursoAgrupado := false;
+                        if lPurchInvLineTMP."Empresa Origen" <> '' THEN BEGIN
+                            lReserva.CHANGECOMPANY(lPurchInvLineTMP."Empresa Origen");
+                            ltCompany := lPurchInvLineTMP."Empresa Origen";
+                            lCJob := lPurchInvLineTMP."Proyecto Origen";
+                            lJob.ChangeCompany(lPurchInvLineTMP."Empresa Origen");
+                            lResource.CHANGECOMPANY(lPurchInvLineTMP."Empresa Origen");
+                            if NOT lResource.GET(lPurchInvLineTMP."No.") THEN lResource.INIT;
+                            gRecursoAgrupado := lResource."Recurso Agrupado";
+                        END ELSE BEGIN
+                            lReserva.CHANGECOMPANY(COMPANYNAME);
+                            lJob.ChangeCompany(Companyname);
+                            lResource.CHANGECOMPANY(COMPANYNAME);
+                            ltCompany := CompanyName;
+                            if NOT lResource.GET(lPurchInvLineTMP."No.") THEN lResource.INIT;
+                            gRecursoAgrupado := lResource."Recurso Agrupado";
+                            lCJob := "Nº Proyecto";
+                        END;
+                        lReserva.RESET;
+                        lReserva.SETCURRENTKEY(lReserva."Nº Proyecto", lReserva."Recurso Agrupado");
 
 
-                    IF NOT lReserva.FINDFIRST THEN lReserva.SETRANGE(lReserva."Linea Agrupado");
-                    lReserva.SETRANGE(lReserva."Nº Proyecto", lCJob);
-                    lReserva.SETFILTER(lReserva."Fecha inicio", '<=%1', lPurchInvLineTMP."Fecha Final recurso");
-                    lReserva.SETFILTER(lReserva."Fecha Fin", '>=%1', lPurchInvLineTMP."Fecha inicial recurso");
-                    gDTotalliDiasReservas[1] := 0;
-                    lJob.Get(lCJob);
-                    If NOT lReserva.FINDFIRST Then lJob."Fechas Flexibles" := true;
-                    if lJob."Fechas Flexibles" THEN begin
-                        lReserva.SetRange("Fecha inicio");
-                        lReserva.SetRange("Fecha Fin");
-                        lReserva.SETRANGE(lReserva."Linea Agrupado");
-                    end;
-                    if (gRecursoAgrupado) AND (NOT lReserva.FINDFIRST) THEN
-                        ERROR(glErrorAgrupado, lPurchInvLineTMP."No.", lPurchInvLineTMP."Empresa Origen", lCJob, lPurchInvLineTMP."Fecha inicial recurso", lPurchInvLineTMP."Fecha Final recurso");
-                    if lResource."Recurso Agrupado" THEN lbAgrupado := TRUE else lbAgrupado := False;
-                    //recupero las fechas
-                    if (lReserva.FINDFIRST) And (gRecursoAgrupado) THEN
-                        REPEAT
-                            iNumeroReservas := iNumeroReservas + 1;
-                            ldFI := lReserva."Fecha inicio";
-                            ldFF := lReserva."Fecha Fin";
-                            if ldFI <= lPurchInvLineTMP."Fecha inicial recurso" THEN
-                                ldFI := lPurchInvLineTMP."Fecha inicial recurso";
-                            ldFF := lReserva."Fecha Fin";
-                            if ldFF >= lPurchInvLineTMP."Fecha Final recurso" THEN
-                                ldFF := lPurchInvLineTMP."Fecha Final recurso";
-                            liDiasReserva := ldFF - ldFI;
-                            if liDiasReserva = 0 THEN liDiasReserva := 1;
-                            gDTotalliDiasReservas[1] := gDTotalliDiasReservas[1] + liDiasReserva;
-                        UNTIL lReserva.NEXT = 0;
-                    iNumeroReservas := 0;
-                    //if lJob."Fechas Flexibles" THEN gDTotalliDiasReservas[1] := lReserva.Count;
-                    if gDTotalliDiasReservas[1] = 0 Then gDTotalliDiasReservas[1] := 1;
-                    if (lReserva.FINDFIRST) and (gRecursoAgrupado) THEN BEGIN
-                        REPEAT
-                            iNumeroReservas := iNumeroReservas + 1;
-                            ldFI := lReserva."Fecha inicio";
-                            ldFF := lReserva."Fecha Fin";
-                            if ldFI <= lPurchInvLineTMP."Fecha inicial recurso" THEN
-                                ldFI := lPurchInvLineTMP."Fecha inicial recurso";
-                            ldFF := lReserva."Fecha Fin";
-                            if ldFF >= lPurchInvLineTMP."Fecha Final recurso" THEN
-                                ldFF := lPurchInvLineTMP."Fecha Final recurso";
-                            //calculo el número de dias
-                            liDiasReserva := ldFF - ldFI;
-                            // if lJob."Fechas Flexibles" THEN begin
-                            //     ldFI := lPurchInvLineTMP."Fecha inicial recurso";
-                            //     ldFF := lPurchInvLineTMP."Fecha Final recurso";
-                            //     liDiasReserva := ldFF - ldFI;
-                            // end;
-                            if liDiasReserva = 0 THEN liDiasReserva := 1;
+                        IF NOT lReserva.FINDFIRST THEN lReserva.SETRANGE(lReserva."Linea Agrupado");
+                        lReserva.SETRANGE(lReserva."Nº Proyecto", lCJob);
+                        lReserva.SETFILTER(lReserva."Fecha inicio", '<=%1', lPurchInvLineTMP."Fecha Final recurso");
+                        lReserva.SETFILTER(lReserva."Fecha Fin", '>=%1', lPurchInvLineTMP."Fecha inicial recurso");
+                        gDTotalliDiasReservas[1] := 0;
+                        lJob.Get(lCJob);
+                        If NOT lReserva.FINDFIRST Then lJob."Fechas Flexibles" := true;
+                        if lJob."Fechas Flexibles" THEN begin
+                            lReserva.SetRange("Fecha inicio");
+                            lReserva.SetRange("Fecha Fin");
+                            lReserva.SETRANGE(lReserva."Linea Agrupado");
+                        end;
+                        if (gRecursoAgrupado) AND (NOT lReserva.FINDFIRST) THEN
+                            ERROR(glErrorAgrupado, lPurchInvLineTMP."No.", lPurchInvLineTMP."Empresa Origen", lCJob, lPurchInvLineTMP."Fecha inicial recurso", lPurchInvLineTMP."Fecha Final recurso");
+                        if lResource."Recurso Agrupado" THEN lbAgrupado := TRUE else lbAgrupado := False;
+                        //recupero las fechas
+                        if (lReserva.FINDFIRST) And (gRecursoAgrupado) THEN
+                            REPEAT
+                                iNumeroReservas := iNumeroReservas + 1;
+                                ldFI := lReserva."Fecha inicio";
+                                ldFF := lReserva."Fecha Fin";
+                                if ldFI <= lPurchInvLineTMP."Fecha inicial recurso" THEN
+                                    ldFI := lPurchInvLineTMP."Fecha inicial recurso";
+                                ldFF := lReserva."Fecha Fin";
+                                if ldFF >= lPurchInvLineTMP."Fecha Final recurso" THEN
+                                    ldFF := lPurchInvLineTMP."Fecha Final recurso";
+                                liDiasReserva := ldFF - ldFI;
+                                if liDiasReserva = 0 THEN liDiasReserva := 1;
+                                gDTotalliDiasReservas[1] := gDTotalliDiasReservas[1] + liDiasReserva;
+                            UNTIL lReserva.NEXT = 0;
+                        iNumeroReservas := 0;
+                        //if lJob."Fechas Flexibles" THEN gDTotalliDiasReservas[1] := lReserva.Count;
+                        if gDTotalliDiasReservas[1] = 0 Then gDTotalliDiasReservas[1] := 1;
+                        if (lReserva.FINDFIRST) and (gRecursoAgrupado) THEN BEGIN
+                            REPEAT
+                                iNumeroReservas := iNumeroReservas + 1;
+                                ldFI := lReserva."Fecha inicio";
+                                ldFF := lReserva."Fecha Fin";
+                                if ldFI <= lPurchInvLineTMP."Fecha inicial recurso" THEN
+                                    ldFI := lPurchInvLineTMP."Fecha inicial recurso";
+                                ldFF := lReserva."Fecha Fin";
+                                if ldFF >= lPurchInvLineTMP."Fecha Final recurso" THEN
+                                    ldFF := lPurchInvLineTMP."Fecha Final recurso";
+                                //calculo el número de dias
+                                liDiasReserva := ldFF - ldFI;
+                                // if lJob."Fechas Flexibles" THEN begin
+                                //     ldFI := lPurchInvLineTMP."Fecha inicial recurso";
+                                //     ldFF := lPurchInvLineTMP."Fecha Final recurso";
+                                //     liDiasReserva := ldFF - ldFI;
+                                // end;
+                                if liDiasReserva = 0 THEN liDiasReserva := 1;
+                                lPurchInvLineTMPt := lPurchInvLineTMP;
+                                lPurchInvLineTMPt."Line No." := liLinea;//lPurchInvLineTMPt."Line No."+b;
+                                lPurchInvLineTMPt."No." := lReserva."Nº Recurso";
+                                lPurchInvLineTMPt.Quantity := lPurchInvLineTMP.Quantity;
+                                lPurchInvLineTMPt."Direct Unit Cost" := Redondear(lPurchInvLineTMP."Direct Unit Cost" / gDTotalliDiasReservas[1] * liDiasReserva, TRUE, pPurchaseHeader."Currency Code");
+                                lPurchInvLineTMPt."Unit Cost (LCY)" := Redondear(lPurchInvLineTMP."Unit Cost (LCY)" / gDTotalliDiasReservas[1] * liDiasReserva, TRUE, pPurchaseHeader."Currency Code");
+                                lPurchInvLineTMPt."Line Discount Amount" := Redondear(lPurchInvLineTMP."Line Discount Amount" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pPurchaseHeader."Currency Code");
+                                lPurchInvLineTMPt."Pmt. Discount Amount" := Redondear(lPurchInvLineTMP."Pmt. Discount Amount" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pPurchaseHeader."Currency Code");
+                                lPurchInvLineTMPt.Amount := Redondear(lPurchInvLineTMP.Amount / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pPurchaseHeader."Currency Code");
+                                lPurchInvLineTMPt."Amount Including VAT" := Redondear(lPurchInvLineTMP."Amount Including VAT" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pPurchaseHeader."Currency Code");
+                                lPurchInvLineTMPt."Line Amount" := Redondear(lPurchInvLineTMP."Line Amount" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pPurchaseHeader."Currency Code");
+                                if lPurchInvLineTMP."Empresa Origen" <> '' THEN BEGIN
+                                    lResource.CHANGECOMPANY(lPurchInvLineTMP."Empresa Origen");
+                                    ltCompany := lPurchInvLineTMP."Empresa Origen";
+                                END ELSE BEGIN
+                                    lResource.CHANGECOMPANY(COMPANYNAME);
+                                    ltCompany := CompanyName;
+                                END;
+                                if NOT lResource.GET(lReserva."Nº Recurso") THEN BEGIN
+                                    lResource.RESET;
+                                    lResource.ChangeCompany(CompanyName);
+                                    ltCompany := CompanyName;
+                                    if Not lResource.GET(lReserva."Nº Recurso") then lResource.Init();
+                                END;
+                                lPurchInvLineTMPt."Shortcut Dimension 1 Code" := lResource."Global Dimension 1 Code";
+                                lPurchInvLineTMPt."Shortcut Dimension 2 Code" := lResource."Global Dimension 2 Code";
+                                lPurchInvLineTMPt."Shortcut Dimension 3 Code" := lResource."Global Dimension 3 Code";
+                                lPurchInvLineTMPt."Shortcut Dimension 4 Code" := lResource."Global Dimension 4 Code";
+                                lPurchInvLineTMPt."Shortcut Dimension 5 Code" := lResource."Global Dimension 5 Code";
+                                If ltCompany <> CompanyName THEN BEGIN
+                                    rRel.SETRANGE(rRel."Empresa Origen", ltCompany);
+                                    rRel.SETRANGE(rRel."Grupo Contable Origen", lResource."Gen. Prod. Posting Group");
+                                    rRel.SETRANGE(rRel."Empresa Destino", COMPANYNAME);
+                                    if rRel.FINDFIRST THEN
+                                        lResource."Gen. Prod. Posting Group" := rRel."Grupo Contable Destino"
+                                END;
+                                if lResource."Gen. Prod. Posting Group" <> '' Then
+                                    lPurchInvLineTMPt."Gen. Prod. Posting Group" := lResource."Gen. Prod. Posting Group";
+                                lPurchInvLineTMPt."Recurso agrupado" := lbAgrupado;
+                                lPurchInvLineTMPt.INSERT;
+                                liLinea := liLinea + 10000;
+                            UNTIL lReserva.NEXT = 0;
+                        END ELSE BEGIN
+                            //si no es recurso agrupado inserto igualmente la línea
                             lPurchInvLineTMPt := lPurchInvLineTMP;
-                            lPurchInvLineTMPt."Line No." := liLinea;//lPurchInvLineTMPt."Line No."+b;
-                            lPurchInvLineTMPt."No." := lReserva."Nº Recurso";
-                            lPurchInvLineTMPt.Quantity := lPurchInvLineTMP.Quantity;
-                            lPurchInvLineTMPt."Direct Unit Cost" := Redondear(lPurchInvLineTMP."Direct Unit Cost" / gDTotalliDiasReservas[1] * liDiasReserva, TRUE, pPurchaseHeader."Currency Code");
-                            lPurchInvLineTMPt."Unit Cost (LCY)" := Redondear(lPurchInvLineTMP."Unit Cost (LCY)" / gDTotalliDiasReservas[1] * liDiasReserva, TRUE, pPurchaseHeader."Currency Code");
-                            lPurchInvLineTMPt."Line Discount Amount" := Redondear(lPurchInvLineTMP."Line Discount Amount" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pPurchaseHeader."Currency Code");
-                            lPurchInvLineTMPt."Pmt. Discount Amount" := Redondear(lPurchInvLineTMP."Pmt. Discount Amount" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pPurchaseHeader."Currency Code");
-                            lPurchInvLineTMPt.Amount := Redondear(lPurchInvLineTMP.Amount / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pPurchaseHeader."Currency Code");
-                            lPurchInvLineTMPt."Amount Including VAT" := Redondear(lPurchInvLineTMP."Amount Including VAT" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pPurchaseHeader."Currency Code");
-                            lPurchInvLineTMPt."Line Amount" := Redondear(lPurchInvLineTMP."Line Amount" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pPurchaseHeader."Currency Code");
-                            if lPurchInvLineTMP."Empresa Origen" <> '' THEN BEGIN
-                                lResource.CHANGECOMPANY(lPurchInvLineTMP."Empresa Origen");
-                                ltCompany := lPurchInvLineTMP."Empresa Origen";
-                            END ELSE BEGIN
-                                lResource.CHANGECOMPANY(COMPANYNAME);
-                                ltCompany := CompanyName;
-                            END;
-                            if NOT lResource.GET(lReserva."Nº Recurso") THEN BEGIN
-                                lResource.RESET;
-                                lResource.ChangeCompany(CompanyName);
-                                ltCompany := CompanyName;
-                                if Not lResource.GET(lReserva."Nº Recurso") then lResource.Init();
-                            END;
-                            lPurchInvLineTMPt."Shortcut Dimension 1 Code" := lResource."Global Dimension 1 Code";
-                            lPurchInvLineTMPt."Shortcut Dimension 2 Code" := lResource."Global Dimension 2 Code";
-                            lPurchInvLineTMPt."Shortcut Dimension 3 Code" := lResource."Global Dimension 3 Code";
-                            lPurchInvLineTMPt."Shortcut Dimension 4 Code" := lResource."Global Dimension 4 Code";
-                            lPurchInvLineTMPt."Shortcut Dimension 5 Code" := lResource."Global Dimension 5 Code";
-                            If ltCompany <> CompanyName THEN BEGIN
-                                rRel.SETRANGE(rRel."Empresa Origen", ltCompany);
-                                rRel.SETRANGE(rRel."Grupo Contable Origen", lResource."Gen. Prod. Posting Group");
-                                rRel.SETRANGE(rRel."Empresa Destino", COMPANYNAME);
-                                if rRel.FINDFIRST THEN
-                                    lResource."Gen. Prod. Posting Group" := rRel."Grupo Contable Destino"
-                            END;
-                            if lResource."Gen. Prod. Posting Group" <> '' Then
-                                lPurchInvLineTMPt."Gen. Prod. Posting Group" := lResource."Gen. Prod. Posting Group";
-                            lPurchInvLineTMPt."Recurso agrupado" := lbAgrupado;
-                            lPurchInvLineTMPt.INSERT;
+                            lPurchInvLineTMPt."Line No." := liLinea;
+                            if lPurchInvLineTMPt.INSERT THEN;
                             liLinea := liLinea + 10000;
-                        UNTIL lReserva.NEXT = 0;
-                    END ELSE BEGIN
-                        //si no es recurso agrupado inserto igualmente la línea
-                        lPurchInvLineTMPt := lPurchInvLineTMP;
-                        lPurchInvLineTMPt."Line No." := liLinea;
-                        if lPurchInvLineTMPt.INSERT THEN;
-                        liLinea := liLinea + 10000;
-                    END;
-                UNTIL lPurchInvLineTMP.NEXT = 0;
-            // Ahora busco si es de producción
-            Produccion(lPurchInvLineTMPt, lPurchInvLineTMPt2, lResource, "Nº Proyecto", lbAgrupado, pPurchaseHeader."Currency Code");
+                        END;
+                    UNTIL lPurchInvLineTMP.NEXT = 0;
+                // Ahora busco si es de producción
+                Produccion(lPurchInvLineTMPt, lPurchInvLineTMPt2, lResource, "Nº Proyecto", lbAgrupado, pPurchaseHeader."Currency Code");
+            end;
             lPurchRcptHdr.TransferFields(pPurchaseHeader);
             lPurchRcptHdr."No." := pPurchaseHeader."Posting No.";
             lPurchRcptHdr.INSERT;
@@ -1496,13 +1518,14 @@ Codeunit 50014 ContabAlb
         lcControldeProcesos: Codeunit ControlProcesos;
         ltCompany: Text[30];
         rRel: Record "Relación Grupos";
+        DesgloseSimple: Codeunit "Desglose Reservas Simple";
     Begin
         WITH pSalesHeader DO BEGIN
             lSalesShptLine.SETRANGE(lSalesShptLine."Document No.", 'w' + "No.");
             lSalesShptLine.DELETEALL;
             if lSalesShptHdr.GET('w' + "No.") THEN lSalesShptHdr.DELETE;
             //Inserto tabla temporal con las líneas originales
-            lSalesLine.SETRANGE(lSalesLine."Document Type", "Document Type");
+            lSalesLine.SETRANGE(lSalesLine."Document Type", "Document Type"::Order);
             lSalesLine.SETRANGE(lSalesLine.Type, 1, 999);
             lSalesLine.SETRANGE(lSalesLine."Document No.", "No.");
             if lSalesLine.FINDFIRST THEN
@@ -1510,8 +1533,8 @@ Codeunit 50014 ContabAlb
                     lSalesInvLineTMPo.TransferFields(lSalesLine);
                     lSalesInvLineTMPo."Posting Date" := "Posting Date";
                     lSalesInvLineTMPo."Document No." := 'w' + "No.";
-                    lSalesInvLineTMPo.Quantity := lSalesLine."Qty. to Invoice";
-                    lSalesInvLineTMPo."Quantity (Base)" := lSalesLine."Qty. to Invoice (Base)";
+                    lSalesInvLineTMPo.Quantity := lSalesLine."Qty. to ship";
+                    lSalesInvLineTMPo."Quantity (Base)" := lSalesLine."Qty. to Ship (Base)";
                     if lSalesInvLineTMPo."Job No." = '' Then begin
                         lSalesInvLineTMPo."Job No." := pSalesHeader."Nº Proyecto";
                     end;
@@ -1544,8 +1567,12 @@ Codeunit 50014 ContabAlb
                                 lSalesInvLineTMP."Shortcut Dimension 4 Code" := lResource."Global Dimension 4 Code";
                                 lSalesInvLineTMP."Shortcut Dimension 5 Code" := lResource."Global Dimension 5 Code";
 
-                            END else
+                            END else begin
+                                // La empresa de las reservas la marca el recurso, no la del albarán heredada en la línea.
+                                lSalesInvLineTMP."Empresa Origen" := '';
+                                lSalesInvLineTMP."Proyecto Origen" := '';
                                 ProyectoEmpresa(lJob, lSalesInvLineTMPo."Job No.", pSalesHeader."Nº Proyecto");
+                            end;
                         END;
                     END;
                     lSalesInvLineTMP.Recurso := lSalesInvLineTMP."No.";
@@ -1556,137 +1583,143 @@ Codeunit 50014 ContabAlb
                     ltCompany := CompanyName;
                 UNTIL lSalesInvLineTMPo.NEXT = 0;
 
-            //Recorro la tabla de liLineas de factura para buscar si tiene recursos agrupadod
-            lSalesInvLineTMP.SETRANGE(lSalesInvLineTMP."Document No.", 'w' + "No.");
-            liLinea := 10000;
-            if lSalesInvLineTMP.FINDFIRST THEN
-                REPEAT
-                    gRecursoAgrupado := false;
-                    if lSalesInvLineTMP."Empresa Origen" <> '' THEN BEGIN
-                        lReserva.CHANGECOMPANY(lSalesInvLineTMP."Empresa Origen");
-                        lCJob := lSalesInvLineTMP."Proyecto Origen";
-                        lJob.ChangeCompany(lSalesInvLineTMP."Empresa Origen");
-                        lResource.CHANGECOMPANY(lSalesInvLineTMP."Empresa Origen");
-                        ltCompany := lSalesInvLineTMP."Empresa Origen";
-                        if NOT lResource.GET(lSalesInvLineTMP."No.") THEN lResource.INIT;
-                        gRecursoAgrupado := lResource."Recurso Agrupado";
-                    END ELSE BEGIN
-                        lReserva.CHANGECOMPANY(COMPANYNAME);
-                        lResource.CHANGECOMPANY(COMPANYNAME);
-                        ltCompany := CompanyName;
-                        lJob.ChangeCompany(Companyname);
-                        if NOT lResource.GET(lSalesInvLineTMP."No.") THEN lResource.INIT;
-                        gRecursoAgrupado := lResource."Recurso Agrupado";
-                        lCJob := "Nº Proyecto";
-                    END;
-                    lReserva.RESET;
-                    lReserva.SETCURRENTKEY(lReserva."Nº Proyecto", lReserva."Recurso Agrupado");
-                    If gRecursoAgrupado then begin
-                        lReserva.SETRANGE(lReserva."Recurso Agrupado", lSalesInvLineTMP."No.");
-                        lReserva.SETRANGE(lReserva."Linea Agrupado", lSalesInvLineTMP."Line No.");
-                    end;
-                    IF NOT lReserva.FINDFIRST THEN lReserva.SETRANGE(lReserva."Linea Agrupado");
-                    lReserva.SETRANGE(lReserva."Nº Proyecto", lCJob);
-                    lReserva.SETFILTER(lReserva."Fecha inicio", '<=%1', lSalesInvLineTMP."Fecha Final recurso");
-                    lReserva.SETFILTER(lReserva."Fecha Fin", '>=%1', lSalesInvLineTMP."Fecha inicial recurso");
-                    gDTotalliDiasReservas[1] := 0;
-                    If not lJob.Get(lCJob) then lJob.Init;
-                    If NOT lReserva.FINDFIRST Then lJob."Fechas Flexibles" := true;
-                    if lJob."Fechas Flexibles" THEN begin
-                        lReserva.SetRange("Fecha inicio");
-                        lReserva.SetRange("Fecha Fin");
-                        lReserva.SETRANGE(lReserva."Linea Agrupado");
-                    end;
-                    if (gRecursoAgrupado) AND (NOT lReserva.FINDFIRST) THEN
-                        ERROR(glErrorAgrupado, lSalesInvLineTMP."No.", lSalesInvLineTMP."Empresa Origen", lCJob, lSalesInvLineTMP."Fecha inicial recurso", lSalesInvLineTMP."Fecha Final recurso");
-                    if gRecursoAgrupado THEN lbAgrupado := TRUE else lbAgrupado := False;
-                    //recupero las fechas
-                    if lReserva.FINDFIRST THEN
-                        REPEAT
-                            iNumeroReservas := iNumeroReservas + 1;
-                            ldFI := lReserva."Fecha inicio";
-                            ldFF := lReserva."Fecha Fin";
-                            if ldFI <= lSalesInvLineTMP."Fecha inicial recurso" THEN
-                                ldFI := lSalesInvLineTMP."Fecha inicial recurso";
-                            ldFF := lReserva."Fecha Fin";
-                            if ldFF >= lSalesInvLineTMP."Fecha Final recurso" THEN
-                                ldFF := lSalesInvLineTMP."Fecha Final recurso";
-                            liDiasReserva := ldFF - ldFI;
-                            if liDiasReserva = 0 THEN liDiasReserva := 1;
-                            gDTotalliDiasReservas[1] := gDTotalliDiasReservas[1] + liDiasReserva;
-                        UNTIL lReserva.NEXT = 0;
-                    //if lJob."Fechas Flexibles" THEN gDTotalliDiasReservas[1] := lReserva.Count;
-                    iNumeroReservas := 0;
-                    if gDTotalliDiasReservas[1] = 0 Then gDTotalliDiasReservas[1] := 1;
-                    if (lReserva.FINDFIRST) And (gRecursoAgrupado) THEN BEGIN
-                        REPEAT
-                            iNumeroReservas := iNumeroReservas + 1;
-                            ldFI := lReserva."Fecha inicio";
-                            ldFF := lReserva."Fecha Fin";
-                            if ldFI <= lSalesInvLineTMP."Fecha inicial recurso" THEN
-                                ldFI := lSalesInvLineTMP."Fecha inicial recurso";
-                            ldFF := lReserva."Fecha Fin";
-                            if ldFF >= lSalesInvLineTMP."Fecha Final recurso" THEN
-                                ldFF := lSalesInvLineTMP."Fecha Final recurso";
-                            //calculo el número de dias
-                            liDiasReserva := ldFF - ldFI;
-                            // if lJob."Fechas Flexibles" THEN begin
-                            //     ldFF := lSalesInvLineTMP."Fecha Final recurso";
-                            //     ldFI := lSalesInvLineTMP."Fecha inicial recurso";
-                            //     liDiasReserva := ldFF - ldFI;
-                            // end;
-                            if liDiasReserva = 0 THEN liDiasReserva := 1;
+            if UsarDesgloseReservasSimple() then
+                DesgloseSimple.DesglosarVenta(
+                    lSalesInvLineTMP, lSalesInvLineTMPt2,
+                    CompanyName, "Nº Proyecto", pSalesHeader."Currency Code", pSalesHeader."Nº Proyecto")
+            else begin
+                //Recorro la tabla de liLineas de factura para buscar si tiene recursos agrupadod
+                lSalesInvLineTMP.SETRANGE(lSalesInvLineTMP."Document No.", 'w' + "No.");
+                liLinea := 10000;
+                if lSalesInvLineTMP.FINDFIRST THEN
+                    REPEAT
+                        gRecursoAgrupado := false;
+                        if lSalesInvLineTMP."Empresa Origen" <> '' THEN BEGIN
+                            lReserva.CHANGECOMPANY(lSalesInvLineTMP."Empresa Origen");
+                            lCJob := lSalesInvLineTMP."Proyecto Origen";
+                            lJob.ChangeCompany(lSalesInvLineTMP."Empresa Origen");
+                            lResource.CHANGECOMPANY(lSalesInvLineTMP."Empresa Origen");
+                            ltCompany := lSalesInvLineTMP."Empresa Origen";
+                            if NOT lResource.GET(lSalesInvLineTMP."No.") THEN lResource.INIT;
+                            gRecursoAgrupado := lResource."Recurso Agrupado";
+                        END ELSE BEGIN
+                            lReserva.CHANGECOMPANY(COMPANYNAME);
+                            lResource.CHANGECOMPANY(COMPANYNAME);
+                            ltCompany := CompanyName;
+                            lJob.ChangeCompany(Companyname);
+                            if NOT lResource.GET(lSalesInvLineTMP."No.") THEN lResource.INIT;
+                            gRecursoAgrupado := lResource."Recurso Agrupado";
+                            lCJob := "Nº Proyecto";
+                        END;
+                        lReserva.RESET;
+                        lReserva.SETCURRENTKEY(lReserva."Nº Proyecto", lReserva."Recurso Agrupado");
+                        If gRecursoAgrupado then begin
+                            lReserva.SETRANGE(lReserva."Recurso Agrupado", lSalesInvLineTMP."No.");
+                            lReserva.SETRANGE(lReserva."Linea Agrupado", lSalesInvLineTMP."Line No.");
+                        end;
+                        IF NOT lReserva.FINDFIRST THEN lReserva.SETRANGE(lReserva."Linea Agrupado");
+                        lReserva.SETRANGE(lReserva."Nº Proyecto", lCJob);
+                        lReserva.SETFILTER(lReserva."Fecha inicio", '<=%1', lSalesInvLineTMP."Fecha Final recurso");
+                        lReserva.SETFILTER(lReserva."Fecha Fin", '>=%1', lSalesInvLineTMP."Fecha inicial recurso");
+                        gDTotalliDiasReservas[1] := 0;
+                        If not lJob.Get(lCJob) then lJob.Init;
+                        If NOT lReserva.FINDFIRST Then lJob."Fechas Flexibles" := true;
+                        if lJob."Fechas Flexibles" THEN begin
+                            lReserva.SetRange("Fecha inicio");
+                            lReserva.SetRange("Fecha Fin");
+                            lReserva.SETRANGE(lReserva."Linea Agrupado");
+                        end;
+                        if (gRecursoAgrupado) AND (NOT lReserva.FINDFIRST) THEN
+                            ERROR(glErrorAgrupado, lSalesInvLineTMP."No.", lSalesInvLineTMP."Empresa Origen", lCJob, lSalesInvLineTMP."Fecha inicial recurso", lSalesInvLineTMP."Fecha Final recurso");
+                        if gRecursoAgrupado THEN lbAgrupado := TRUE else lbAgrupado := False;
+                        //recupero las fechas
+                        if lReserva.FINDFIRST THEN
+                            REPEAT
+                                iNumeroReservas := iNumeroReservas + 1;
+                                ldFI := lReserva."Fecha inicio";
+                                ldFF := lReserva."Fecha Fin";
+                                if ldFI <= lSalesInvLineTMP."Fecha inicial recurso" THEN
+                                    ldFI := lSalesInvLineTMP."Fecha inicial recurso";
+                                ldFF := lReserva."Fecha Fin";
+                                if ldFF >= lSalesInvLineTMP."Fecha Final recurso" THEN
+                                    ldFF := lSalesInvLineTMP."Fecha Final recurso";
+                                liDiasReserva := ldFF - ldFI;
+                                if liDiasReserva = 0 THEN liDiasReserva := 1;
+                                gDTotalliDiasReservas[1] := gDTotalliDiasReservas[1] + liDiasReserva;
+                            UNTIL lReserva.NEXT = 0;
+                        //if lJob."Fechas Flexibles" THEN gDTotalliDiasReservas[1] := lReserva.Count;
+                        iNumeroReservas := 0;
+                        if gDTotalliDiasReservas[1] = 0 Then gDTotalliDiasReservas[1] := 1;
+                        if (lReserva.FINDFIRST) And (gRecursoAgrupado) THEN BEGIN
+                            REPEAT
+                                iNumeroReservas := iNumeroReservas + 1;
+                                ldFI := lReserva."Fecha inicio";
+                                ldFF := lReserva."Fecha Fin";
+                                if ldFI <= lSalesInvLineTMP."Fecha inicial recurso" THEN
+                                    ldFI := lSalesInvLineTMP."Fecha inicial recurso";
+                                ldFF := lReserva."Fecha Fin";
+                                if ldFF >= lSalesInvLineTMP."Fecha Final recurso" THEN
+                                    ldFF := lSalesInvLineTMP."Fecha Final recurso";
+                                //calculo el número de dias
+                                liDiasReserva := ldFF - ldFI;
+                                // if lJob."Fechas Flexibles" THEN begin
+                                //     ldFF := lSalesInvLineTMP."Fecha Final recurso";
+                                //     ldFI := lSalesInvLineTMP."Fecha inicial recurso";
+                                //     liDiasReserva := ldFF - ldFI;
+                                // end;
+                                if liDiasReserva = 0 THEN liDiasReserva := 1;
+                                lSalesInvLineTMPt := lSalesInvLineTMP;
+                                lSalesInvLineTMPt."Line No." := liLinea;//lSalesInvLineTMPt."Line No."+b;
+                                lSalesInvLineTMPt."No." := lReserva."Nº Recurso";
+                                lSalesInvLineTMPt.Quantity := lSalesInvLineTMP.Quantity;
+                                lSalesInvLineTMPt."Unit Price" := Redondear(lSalesInvLineTMP."Unit Price" / gDTotalliDiasReservas[1] * liDiasReserva, TRUE, pSalesHeader);
+                                lSalesInvLineTMPt."Unit Cost (LCY)" := Redondear(lSalesInvLineTMP."Unit Cost (LCY)" / gDTotalliDiasReservas[1] * liDiasReserva, TRUE, pSalesHeader);
+                                lSalesInvLineTMPt."Line Discount Amount" := Redondear(lSalesInvLineTMP."Line Discount Amount" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pSalesHeader);
+                                lSalesInvLineTMPt."Pmt. Discount Amount" := Redondear(lSalesInvLineTMP."Pmt. Discount Amount" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pSalesHeader);
+                                lSalesInvLineTMPt.Amount := Redondear(lSalesInvLineTMP.Amount / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pSalesHeader);
+                                lSalesInvLineTMPt."Amount Including VAT" := Redondear(lSalesInvLineTMP."Amount Including VAT" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pSalesHeader);
+                                lSalesInvLineTMPt."Line Amount" := Redondear(lSalesInvLineTMP."Line Amount" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pSalesHeader);
+                                if lSalesInvLineTMP."Empresa Origen" <> '' THEN BEGIN
+                                    lResource.CHANGECOMPANY(lSalesInvLineTMP."Empresa Origen");
+                                    ltCompany := lSalesInvLineTMP."Empresa Origen";
+                                END ELSE BEGIN
+                                    lResource.CHANGECOMPANY(COMPANYNAME);
+                                    ltCompany := CompanyName;
+                                END;
+                                if NOT lResource.GET(lReserva."Nº Recurso") THEN BEGIN
+                                    lResource.RESET;
+                                    lResource.CHANGECOMPANY(COMPANYNAME);
+                                    ltCompany := CompanyName;
+                                    if Not lResource.GET(lReserva."Nº Recurso") then lResource.Init();
+                                END;
+                                lSalesInvLineTMPt."Shortcut Dimension 1 Code" := lResource."Global Dimension 1 Code";
+                                lSalesInvLineTMPt."Shortcut Dimension 2 Code" := lResource."Global Dimension 2 Code";
+                                lSalesInvLineTMPt."Shortcut Dimension 3 Code" := lResource."Global Dimension 3 Code";
+                                lSalesInvLineTMPt."Shortcut Dimension 4 Code" := lResource."Global Dimension 4 Code";
+                                lSalesInvLineTMPt."Shortcut Dimension 5 Code" := lResource."Global Dimension 5 Code";
+                                If ltCompany <> CompanyName THEN BEGIN
+                                    rRel.SETRANGE(rRel."Empresa Origen", ltCompany);
+                                    rRel.SETRANGE(rRel."Grupo Contable Origen", lResource."Gen. Prod. Posting Group");
+                                    rRel.SETRANGE(rRel."Empresa Destino", COMPANYNAME);
+                                    if rRel.FINDFIRST THEN
+                                        lResource."Gen. Prod. Posting Group" := rRel."Grupo Contable Destino"
+                                END;
+                                lSalesInvLineTMPt."Gen. Prod. Posting Group" := lResource."Gen. Prod. Posting Group";
+                                lSalesInvLineTMPt."Recurso agrupado" := lbAgrupado;
+                                lSalesInvLineTMPt.INSERT;
+                                liLinea := liLinea + 10000;
+                            UNTIL lReserva.NEXT = 0;
+                        END ELSE BEGIN
+                            //si no es recurso agrupado inserto igualmente la línea
                             lSalesInvLineTMPt := lSalesInvLineTMP;
-                            lSalesInvLineTMPt."Line No." := liLinea;//lSalesInvLineTMPt."Line No."+b;
-                            lSalesInvLineTMPt."No." := lReserva."Nº Recurso";
-                            lSalesInvLineTMPt.Quantity := lSalesInvLineTMP.Quantity;
-                            lSalesInvLineTMPt."Unit Price" := Redondear(lSalesInvLineTMP."Unit Price" / gDTotalliDiasReservas[1] * liDiasReserva, TRUE, pSalesHeader);
-                            lSalesInvLineTMPt."Unit Cost (LCY)" := Redondear(lSalesInvLineTMP."Unit Cost (LCY)" / gDTotalliDiasReservas[1] * liDiasReserva, TRUE, pSalesHeader);
-                            lSalesInvLineTMPt."Line Discount Amount" := Redondear(lSalesInvLineTMP."Line Discount Amount" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pSalesHeader);
-                            lSalesInvLineTMPt."Pmt. Discount Amount" := Redondear(lSalesInvLineTMP."Pmt. Discount Amount" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pSalesHeader);
-                            lSalesInvLineTMPt.Amount := Redondear(lSalesInvLineTMP.Amount / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pSalesHeader);
-                            lSalesInvLineTMPt."Amount Including VAT" := Redondear(lSalesInvLineTMP."Amount Including VAT" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pSalesHeader);
-                            lSalesInvLineTMPt."Line Amount" := Redondear(lSalesInvLineTMP."Line Amount" / gDTotalliDiasReservas[1] * liDiasReserva, FALSE, pSalesHeader);
-                            if lSalesInvLineTMP."Empresa Origen" <> '' THEN BEGIN
-                                lResource.CHANGECOMPANY(lSalesInvLineTMP."Empresa Origen");
-                                ltCompany := lSalesInvLineTMP."Empresa Origen";
-                            END ELSE BEGIN
-                                lResource.CHANGECOMPANY(COMPANYNAME);
-                                ltCompany := CompanyName;
-                            END;
-                            if NOT lResource.GET(lReserva."Nº Recurso") THEN BEGIN
-                                lResource.RESET;
-                                lResource.CHANGECOMPANY(COMPANYNAME);
-                                ltCompany := CompanyName;
-                                if Not lResource.GET(lReserva."Nº Recurso") then lResource.Init();
-                            END;
-                            lSalesInvLineTMPt."Shortcut Dimension 1 Code" := lResource."Global Dimension 1 Code";
-                            lSalesInvLineTMPt."Shortcut Dimension 2 Code" := lResource."Global Dimension 2 Code";
-                            lSalesInvLineTMPt."Shortcut Dimension 3 Code" := lResource."Global Dimension 3 Code";
-                            lSalesInvLineTMPt."Shortcut Dimension 4 Code" := lResource."Global Dimension 4 Code";
-                            lSalesInvLineTMPt."Shortcut Dimension 5 Code" := lResource."Global Dimension 5 Code";
-                            If ltCompany <> CompanyName THEN BEGIN
-                                rRel.SETRANGE(rRel."Empresa Origen", ltCompany);
-                                rRel.SETRANGE(rRel."Grupo Contable Origen", lResource."Gen. Prod. Posting Group");
-                                rRel.SETRANGE(rRel."Empresa Destino", COMPANYNAME);
-                                if rRel.FINDFIRST THEN
-                                    lResource."Gen. Prod. Posting Group" := rRel."Grupo Contable Destino"
-                            END;
-                            lSalesInvLineTMPt."Gen. Prod. Posting Group" := lResource."Gen. Prod. Posting Group";
-                            lSalesInvLineTMPt."Recurso agrupado" := lbAgrupado;
-                            lSalesInvLineTMPt.INSERT;
+                            lSalesInvLineTMPt."Line No." := liLinea;
+                            if lSalesInvLineTMPt.INSERT THEN;
                             liLinea := liLinea + 10000;
-                        UNTIL lReserva.NEXT = 0;
-                    END ELSE BEGIN
-                        //si no es recurso agrupado inserto igualmente la línea
-                        lSalesInvLineTMPt := lSalesInvLineTMP;
-                        lSalesInvLineTMPt."Line No." := liLinea;
-                        if lSalesInvLineTMPt.INSERT THEN;
-                        liLinea := liLinea + 10000;
-                    END;
-                UNTIL lSalesInvLineTMP.NEXT = 0;
-            // Ahora busco si es de producción
-            Produccion(lSalesInvLineTMPt, lSalesInvLineTMPt2, lResource, "Nº Proyecto", lbAgrupado, pSalesHeader."Currency Code");
+                        END;
+                    UNTIL lSalesInvLineTMP.NEXT = 0;
+                // Ahora busco si es de producción
+                Produccion(lSalesInvLineTMPt, lSalesInvLineTMPt2, lResource, "Nº Proyecto", lbAgrupado, pSalesHeader."Currency Code");
+            end;
             lSalesShptHdr.TransferFields(pSalesHeader);
             lSalesShptHdr."No." := 'w' + pSalesHeader."No.";
             lSalesShptHdr.INSERT;
@@ -6734,40 +6767,53 @@ Codeunit 50014 ContabAlb
                             // lPurchRcptLineTMP."Shortcut Dimension 3 Code" := lResource."Global Dimension 3 Code";
                             // lPurchRcptLineTMP."Shortcut Dimension 4 Code" := lResource."Global Dimension 4 Code";
                             // lPurchRcptLineTMP."Shortcut Dimension 5 Code" := lResource."Global Dimension 5 Code";
-                            if (lResource."Empresa Origen" <> COMPANYNAME) AND (lResource."Empresa Origen" <> '') THEN BEGIN
-                                lPurchRcptLineTMP."No." := lResource."Nº En Empresa origen";
-                                lPurchRcptLineTMP."Empresa Origen" := lResource."Empresa Origen";
-                                recuperaproyecto(lJob, lPurchRcptLineOrg."Job No.", lResource);
-                                lPurchRcptLineTMP."Proyecto Origen" := lJob."No.";
-
-                                lResource.CHANGECOMPANY(lResource."Empresa Origen");
-                                if Not lResource.GET(lPurchRcptLineTMP."No.") Then begin
-                                    lResource.Init();
-                                end;
-                                lDefDim.ChangeCompany(lResource."Empresa Origen");
-                                lDefDim.SetRange("Table ID", Database::Resource);
-                                lDefDim.SetRange("No.", lResource."No.");
-                                gGenLedgerSetup.Get();
-                                if lDefDim.FINDFIRST() then
-                                    repeat
-                                        if lDefDim."Dimension Code" = gGenLedgerSetup."Global Dimension 1 Code" then
-                                            lPurchRcptLineTMP."Shortcut Dimension 1 Code" := lDefDim."Dimension Value Code";
-                                        if lDefDim."Dimension Code" = gGenLedgerSetup."Global Dimension 2 Code" then
-                                            lPurchRcptLineTMP."Shortcut Dimension 2 Code" := lDefDim."Dimension Value Code";
-                                        if lDefDim."Dimension Code" = gGenLedgerSetup."Shortcut Dimension 3 Code" then
-                                            lPurchRcptLineTMP."Shortcut Dimension 3 Code" := lDefDim."Dimension Value Code";
-                                        if lDefDim."Dimension Code" = gGenLedgerSetup."Shortcut Dimension 4 Code" then
-                                            lPurchRcptLineTMP."Shortcut Dimension 4 Code" := lDefDim."Dimension Value Code";
-                                        if lDefDim."Dimension Code" = gGenLedgerSetup."Shortcut Dimension 5 Code" then
-                                            lPurchRcptLineTMP."Shortcut Dimension 5 Code" := lDefDim."Dimension Value Code";
-                                    until lDefDim.Next() = 0;
-                                // lPurchRcptLineTMP."Shortcut Dimension 1 Code" := lResource."Global Dimension 1 Code";
-                                // lPurchRcptLineTMP."Shortcut Dimension 2 Code" := lResource."Global Dimension 2 Code";
-                                // lPurchRcptLineTMP."Shortcut Dimension 3 Code" := lResource."Global Dimension 3 Code";
-                                // lPurchRcptLineTMP."Shortcut Dimension 4 Code" := lResource."Global Dimension 4 Code";
-                                // lPurchRcptLineTMP."Shortcut Dimension 5 Code" := lResource."Global Dimension 5 Code";
-                            END else
+                            if ReservasEnProyectoActual(lPurchRcptLineOrg."Job No.") then begin
+                                // Proyecto espejo en empresa destino: las reservas están aquí.
+                                lPurchRcptLineTMP."Empresa Origen" := '';
+                                lPurchRcptLineTMP."Proyecto Origen" := '';
                                 ProyectoEmpresa(lJob, lPurchRcptLineOrg."Job No.", pPurchaseRcptHdr."Nº Proyecto");
+                            end else
+                                if (lResource."Empresa Origen" <> COMPANYNAME) and
+                                   (lResource."Empresa Origen" <> '') and
+                                   (lPurchRcptLineOrg."Job No." <> '')
+                                then begin
+                                    lPurchRcptLineTMP."No." := lResource."Nº En Empresa origen";
+                                    lPurchRcptLineTMP."Empresa Origen" := lResource."Empresa Origen";
+                                    recuperaproyecto(lJob, lPurchRcptLineOrg."Job No.", lResource);
+                                    lPurchRcptLineTMP."Proyecto Origen" := lJob."No.";
+
+                                    lResource.CHANGECOMPANY(lResource."Empresa Origen");
+                                    if Not lResource.GET(lPurchRcptLineTMP."No.") Then begin
+                                        lResource.Init();
+                                    end;
+                                    lDefDim.ChangeCompany(lResource."Empresa Origen");
+                                    lDefDim.SetRange("Table ID", Database::Resource);
+                                    lDefDim.SetRange("No.", lResource."No.");
+                                    gGenLedgerSetup.Get();
+                                    if lDefDim.FINDFIRST() then
+                                        repeat
+                                            if lDefDim."Dimension Code" = gGenLedgerSetup."Global Dimension 1 Code" then
+                                                lPurchRcptLineTMP."Shortcut Dimension 1 Code" := lDefDim."Dimension Value Code";
+                                            if lDefDim."Dimension Code" = gGenLedgerSetup."Global Dimension 2 Code" then
+                                                lPurchRcptLineTMP."Shortcut Dimension 2 Code" := lDefDim."Dimension Value Code";
+                                            if lDefDim."Dimension Code" = gGenLedgerSetup."Shortcut Dimension 3 Code" then
+                                                lPurchRcptLineTMP."Shortcut Dimension 3 Code" := lDefDim."Dimension Value Code";
+                                            if lDefDim."Dimension Code" = gGenLedgerSetup."Shortcut Dimension 4 Code" then
+                                                lPurchRcptLineTMP."Shortcut Dimension 4 Code" := lDefDim."Dimension Value Code";
+                                            if lDefDim."Dimension Code" = gGenLedgerSetup."Shortcut Dimension 5 Code" then
+                                                lPurchRcptLineTMP."Shortcut Dimension 5 Code" := lDefDim."Dimension Value Code";
+                                        until lDefDim.Next() = 0;
+                                    // lPurchRcptLineTMP."Shortcut Dimension 1 Code" := lResource."Global Dimension 1 Code";
+                                    // lPurchRcptLineTMP."Shortcut Dimension 2 Code" := lResource."Global Dimension 2 Code";
+                                    // lPurchRcptLineTMP."Shortcut Dimension 3 Code" := lResource."Global Dimension 3 Code";
+                                    // lPurchRcptLineTMP."Shortcut Dimension 4 Code" := lResource."Global Dimension 4 Code";
+                                    // lPurchRcptLineTMP."Shortcut Dimension 5 Code" := lResource."Global Dimension 5 Code";
+                                end else begin
+                                    // La empresa de las reservas la marca el recurso, no la del albarán heredada en la línea.
+                                    lPurchRcptLineTMP."Empresa Origen" := '';
+                                    lPurchRcptLineTMP."Proyecto Origen" := '';
+                                    ProyectoEmpresa(lJob, lPurchRcptLineOrg."Job No.", pPurchaseRcptHdr."Nº Proyecto");
+                                end;
                         END;
                     END;
                     lPurchRcptLineTMP.Recurso := lPurchRcptLineTMP."No.";
@@ -7516,22 +7562,33 @@ Codeunit 50014 ContabAlb
                             lPurchRcptLineTMP."Shortcut Dimension 3 Code" := lResource."Global Dimension 3 Code";
                             lPurchRcptLineTMP."Shortcut Dimension 4 Code" := lResource."Global Dimension 4 Code";
                             lPurchRcptLineTMP."Shortcut Dimension 5 Code" := lResource."Global Dimension 5 Code";
-                            if (lResource."Empresa Origen" <> COMPANYNAME) AND (lResource."Empresa Origen" <> '') THEN BEGIN
-                                lPurchRcptLineTMP."No." := lResource."Nº En Empresa origen";
-                                lPurchRcptLineTMP."Empresa Origen" := lResource."Empresa Origen";
-                                recuperaproyecto(lJob, lPurchRcptLineOrg."Job No.", lResource);
-                                lPurchRcptLineTMP."Proyecto Origen" := lJob."No.";
+                            if ReservasEnProyectoActual(lPurchRcptLineOrg."Job No.") then begin
+                                lPurchRcptLineTMP."Empresa Origen" := '';
+                                lPurchRcptLineTMP."Proyecto Origen" := '';
+                                ProyectoEmpresa(lJob, lPurchRcptLineOrg."Job No.", pPurchaseRcptHdr."Nº Proyecto");
+                            end else
+                                if (lResource."Empresa Origen" <> COMPANYNAME) and
+                                   (lResource."Empresa Origen" <> '') and
+                                   (lPurchRcptLineOrg."Job No." <> '')
+                                then begin
+                                    lPurchRcptLineTMP."No." := lResource."Nº En Empresa origen";
+                                    lPurchRcptLineTMP."Empresa Origen" := lResource."Empresa Origen";
+                                    recuperaproyecto(lJob, lPurchRcptLineOrg."Job No.", lResource);
+                                    lPurchRcptLineTMP."Proyecto Origen" := lJob."No.";
 
-                                lResource.CHANGECOMPANY(lResource."Empresa Origen");
-                                ltCompany := lResource."Empresa Origen";
-                                lResource.GET(lPurchRcptLineTMP."No.");
-                                lPurchRcptLineTMP."Shortcut Dimension 1 Code" := lResource."Global Dimension 1 Code";
-                                lPurchRcptLineTMP."Shortcut Dimension 2 Code" := lResource."Global Dimension 2 Code";
-                                lPurchRcptLineTMP."Shortcut Dimension 3 Code" := lResource."Global Dimension 3 Code";
-                                lPurchRcptLineTMP."Shortcut Dimension 4 Code" := lResource."Global Dimension 4 Code";
-                                lPurchRcptLineTMP."Shortcut Dimension 5 Code" := lResource."Global Dimension 5 Code";
-                            END else
-                                ProyectoEmpresa(lJob, lPurchRcptLineTMP."Job No.", pPurchaseRcptHdr."Nº Proyecto");
+                                    lResource.CHANGECOMPANY(lResource."Empresa Origen");
+                                    ltCompany := lResource."Empresa Origen";
+                                    lResource.GET(lPurchRcptLineTMP."No.");
+                                    lPurchRcptLineTMP."Shortcut Dimension 1 Code" := lResource."Global Dimension 1 Code";
+                                    lPurchRcptLineTMP."Shortcut Dimension 2 Code" := lResource."Global Dimension 2 Code";
+                                    lPurchRcptLineTMP."Shortcut Dimension 3 Code" := lResource."Global Dimension 3 Code";
+                                    lPurchRcptLineTMP."Shortcut Dimension 4 Code" := lResource."Global Dimension 4 Code";
+                                    lPurchRcptLineTMP."Shortcut Dimension 5 Code" := lResource."Global Dimension 5 Code";
+                                end else begin
+                                    lPurchRcptLineTMP."Empresa Origen" := '';
+                                    lPurchRcptLineTMP."Proyecto Origen" := '';
+                                    ProyectoEmpresa(lJob, lPurchRcptLineTMP."Job No.", pPurchaseRcptHdr."Nº Proyecto");
+                                end;
                         END;
                     END;
                     lPurchRcptLineTMP.Recurso := lPurchRcptLineTMP."No.";
@@ -8550,6 +8607,12 @@ Codeunit 50014 ContabAlb
         // Ahora busco si es de producción				
         if pSalesInvoiceLineTMP.FINDFIRST THEN
             REPEAT
+                if (pSalesInvoiceLineTMP."Empresa Origen" <> '') and
+                   ReservasEnProyectoActual(ObtenerProyectoReservas(pSalesInvoiceLineTMP, pCJobNo))
+                then begin
+                    pSalesInvoiceLineTMP."Empresa Origen" := '';
+                    pSalesInvoiceLineTMP."Proyecto Origen" := '';
+                end;
                 lProduccionesRelacionadas.RESET;
                 ltCompany := '';
                 lCJobNo := pSalesInvoiceLineTMP."Job No.";
@@ -9420,6 +9483,16 @@ Codeunit 50014 ContabAlb
 
     end;
 
+    local procedure UsarDesgloseReservasSimple(): Boolean
+    var
+        JobsSetup: Record "Jobs Setup";
+    begin
+        JobsSetup.ChangeCompany('Malla Publicidad');
+        if not JobsSetup.Get() then
+            exit(false);
+        exit(JobsSetup."Asignación Prod. Automática");
+    end;
+
     procedure recuperaproyecto(var lJob: Record Job; JobNo: Code[20]; lResource: Record Resource)
     begin
         If JobNo <> '' Then Begin
@@ -9442,6 +9515,26 @@ Codeunit 50014 ContabAlb
             If not lJob.GET(JobNo) THEN
                 If not lJob.GET(JobCabNo) THEN
                     Error('No existe el proyecto %1 en la empresa %2 revise las asignaciones de producción', JobCabNo, Companyname);
+    end;
+
+    local procedure ReservasEnProyectoActual(JobNo: Code[20]): Boolean
+    var
+        Job: Record Job;
+    begin
+        if JobNo = '' then
+            exit(false);
+        if not Job.Get(JobNo) then
+            exit(false);
+        exit(Job."Proyecto en empresa Origen" <> '');
+    end;
+
+    local procedure ObtenerProyectoReservas(
+        SalesInvoiceLine: Record "Sales Invoice Line" temporary;
+        ProyectoCabecera: Code[20]): Code[20]
+    begin
+        if SalesInvoiceLine."Job No." <> '' then
+            exit(SalesInvoiceLine."Job No.");
+        exit(ProyectoCabecera);
     end;
 
 

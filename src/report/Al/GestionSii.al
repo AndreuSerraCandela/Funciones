@@ -1170,6 +1170,7 @@ report 50011 "Gestión SII"
         VATBusPostGrp: Record 323;
     begin
         //-001
+        if SalesHeader."Albarán" = true Then exit;
         HasVAT := FALSE;
         GetGLSetup;
         //-SII1
@@ -1179,14 +1180,14 @@ report 50011 "Gestión SII"
         //+SII1
         SalesLine.SETRANGE("Document No.", SalesHeader."No.");
         SalesLine.SETRANGE("Document Type", SalesHeader."Document Type");
-        SalesLine.FINDSET;
-        REPEAT
-            if SalesLine.Type <> SalesLine.Type::" " THEN BEGIN
-                VATPostingSetup.GET(SalesLine."VAT Bus. Posting Group", SalesLine."VAT Prod. Posting Group");
-                VATBusPostGrp.GET(VATPostingSetup."VAT Bus. Posting Group");
-                HasVAT := PreviousSalesChecks(VATPostingSetup, SalesHeader, VATBusPostGrp);
-            END;
-        UNTIL (SalesLine.NEXT = 0);
+        If SalesLine.FINDSET() Then
+            REPEAT
+                if SalesLine.Type <> SalesLine.Type::" " THEN BEGIN
+                    VATPostingSetup.GET(SalesLine."VAT Bus. Posting Group", SalesLine."VAT Prod. Posting Group");
+                    VATBusPostGrp.GET(VATPostingSetup."VAT Bus. Posting Group");
+                    HasVAT := PreviousSalesChecks(VATPostingSetup, SalesHeader, VATBusPostGrp);
+                END;
+            UNTIL (SalesLine.NEXT = 0);
         /*if NOT HasVAT THEN
           EXIT;*/
         //-SII1

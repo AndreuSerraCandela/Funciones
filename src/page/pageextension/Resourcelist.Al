@@ -1231,6 +1231,7 @@ pageextension 80206 ResourceList Extends "Resource List"
         Rec.SetRange(Hoy, Today);
         Rec.CalcFields(Bloqueado);
         Rec.SetRange(Bloqueado, false);
+        Rec.SetRange(Blocked, false);
         if Todos Then begin
             Rec.Setrange(Bloqueado);
             Rec.SetRange(Blocked);

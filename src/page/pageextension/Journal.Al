@@ -90,6 +90,10 @@ pageextension 80153 DiarioGeneral extends "General Journal"
             {
                 ApplicationArea = All;
             }
+            field("Pago Impuestos"; Rec."Pago Impuestos")
+            {
+                ApplicationArea = All;
+            }
 
         }
         modify("VAT Reporting Date")

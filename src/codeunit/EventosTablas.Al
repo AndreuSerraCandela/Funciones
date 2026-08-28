@@ -836,6 +836,7 @@ codeunit 50016 ControldeEventosTables
         SalesHeader3: Record "Sales Header" temporary;
         C80: Codeunit 80;
         Contab: Codeunit ContabAlb;
+        ControldeEventos: Codeunit ControldeEventos;
         Alb: Record 110;
         Setup: Record 311;
         Cust: Record Customer;
@@ -874,21 +875,14 @@ codeunit 50016 ControldeEventosTables
                         SalesLine3 := SalesLine;
                         SalesLine3.Insert();
                     until SalesLine.Next() = 0;
-                SalesLine.DeleteAll();
-                if SalesHeader2.get(SalesHeader2."Document Type"::Order, SalesHeader."No.") then
-                    SalesHeader2.Delete();
-                SalesHeader2 := SalesHeader;
-                SalesHeader2."Document Type" := SalesHeader."Document Type"::Order;
-                SalesHeader2.Ship := true;
-                SalesHeader2.Invoice := false;
-                SalesHeader2.Insert();
-                SalesHeader3 := SalesHeader;
-                SalesHeader3.Insert();
-                SalesHeader.Delete();
-                SalesHeader := SalesHeader2;
+                ControldeEventos.BorrarAlbaranAnterior(SalesHeader);
+                SalesHeader.Ship := true;
+                SalesHeader.Invoice := false;
+                SalesHeader."Albarán" := true;
+                SalesHeader.Modify();
                 Commit();
-                SalesHeader.SetRange(SalesHeader."No.", SalesHeader."No.");
-                SalesHeader.SetRange(SalesHeader."Document Type", SalesHeader."Document Type"::Order);
+                //SalesHeader.SetRange(SalesHeader."No.", SalesHeader."No.");
+                //SalesHeader.SetRange(SalesHeader."Document Type", SalesHeader."Document Type"::Order);
                 if C80.Run(SalesHeader) then begin
                     alb.Get(salesheader."Last Shipping No.");
                     Alb.SetRange("No.", SalesHeader."Last Shipping No.");
@@ -904,39 +898,23 @@ codeunit 50016 ControldeEventosTables
                         until SalesSLine.Next() = 0;
                     commit;
                     If Contab.ContaAlbVenta(SalesHeader, true) Then Begin
-                        SalesLine2.SetRange(SalesLine2."Document Type", SalesLine2."Document Type"::Order);
                         SalesLine2.SetRange(SalesLine2."Document No.", SalesHeader."No.");
                         SalesLine2.DeleteAll();
                         SalesHeader.Delete();
+
                     end else begin
-                        SalesLine.SetRange(SalesLine."Document Type", SalesHeader."Document Type");
+                        SalesLine.SetRange(SalesLine."Document Type", SalesHeader."Document Type"::Order);
                         SalesLine.SetRange(SalesLine."Document No.", SalesHeader."No.");
                         SalesLine.DeleteAll();
-                        if SalesLine3.FindFirst() Then
-                            repeat
-                                SalesLine := SalesLine3;
-                                SalesLine.Insert();
-
-                            until SalesLine3.Next() = 0;
-                        SalesHeader := SalesHeader3;
-                        SalesHeader.Insert();
                         Commit();
                         Error(GetLastErrorText(false));
 
                     end;
                 end else begin
 
-                    SalesLine.SetRange(SalesLine."Document Type", SalesHeader."Document Type");
+                    SalesLine.SetRange(SalesLine."Document Type", SalesHeader."Document Type"::Order);
                     SalesLine.SetRange(SalesLine."Document No.", SalesHeader."No.");
                     SalesLine.DeleteAll();
-                    if SalesLine3.FindFirst() Then
-                        repeat
-                            SalesLine := SalesLine3;
-                            SalesLine.Insert();
-
-                        until SalesLine3.Next() = 0;
-                    SalesHeader := SalesHeader3;
-                    SalesHeader.Insert();
                     Commit();
                     Error(GetLastErrorText(false));
                 end;
@@ -1525,9 +1503,10 @@ codeunit 50016 ControldeEventosTables
                                     if ContratoLineas."Precio Tarifa" = 0 then
                                         Error('La línea %1 del contrato %2 en la empresa %3 no tiene precio de venta.',
                                             ContratoLineas."Line No.", Contratos."No.", Lines."Empresa Compra");
-                                    if ContratoLineas."Dto. Tarifa" = 0 then
-                                        Error('La línea %1 del contrato %2 en la empresa %3 no tiene %% descuento.',
+                                    if (ContratoLineas."Dto. Tarifa" = 0) and (ContratoLineas."Line Discount %" = 0) then Begin
+                                        Error('La línea %1 del contrato %2 en la empresa %3 no tiene % descuento.',
                                             ContratoLineas."Line No.", Contratos."No.", Lines."Empresa Compra");
+                                    end;
                                 until ContratoLineas.Next() = 0;
                             Contratos.Estado := Estado;
                             Contratos.Modify();
@@ -2574,6 +2553,7 @@ codeunit 50016 ControldeEventosTables
     local procedure OnValidateNoOnAfterCopyFromAccount(var JobPlanningLine: Record "Job Planning Line"; var xJobPlanningLine: Record "Job Planning Line"; var Job: Record Job)
     var
         Res: Record Resource;
+        Res2: Record Resource;
         Item: Record Item;
 
         GLAcc: Record "G/L Account";
@@ -2629,8 +2609,19 @@ codeunit 50016 ControldeEventosTables
                     JobPlanningLine."Dimension Set ID" := Procesos.GetDefaultDimID2(JobPlanningLine."Shortcut Dimension 1 Code",
                     JobPlanningLine."Shortcut Dimension 2 Code", JobPlanningLine."Shortcut Dimension 3 Code",
                     JobPlanningLine."Shortcut Dimension 4 Code", JobPlanningLine."Shortcut Dimension 5 Code", CompanyName);
+                    if Res."Empresa Origen" <> '' then begin
+                        Res2.ChangeCompany(Res."Empresa Origen");
+                        Res2.Get(Res."Nº En Empresa origen");
+                    end else
+                        res2.get(Res."No.");
+
                     If Res."Empresa Origen" <> '' then Tipo.ChangeCompany(Res."Empresa Origen");
-                    if not Tipo.Get(Res."Tipo Recurso") Then Tipo.Init();
+
+                    if not Tipo.Get(Res2."Tipo Recurso") Then Tipo.Init();
+                    if Res.Producción then
+                        if not (Tipo."Crea Reservas" or Tipo."Reparto todas las reservas") then
+                            Error(
+                                'No puedes usar este recurso, porque el tipo de recurso no es adecuado: no se sabe a qué reservas aplicarlo, no está correctamente relacionado con los recursos. Revisa el manual o pregunta al Departamento de Informática.');
                     if (Res."Recurso Agrupado" = false) and (Job."Según disponibilidad") And (Tipo."Crea Reservas") Then begin
                         if JobPlanningLine."Recurso en Empresa Origen" = '' then BEGIN
                             JobPlanningLine."Crear pedidos" := JobPlanningLine."Crear pedidos"::"No crear pedido";

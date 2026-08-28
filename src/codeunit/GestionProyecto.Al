@@ -3,6 +3,7 @@
 /// </summary>
 codeunit 50002 "Gestion Proyecto"
 {
+    TableNo = Job;
 
     Permissions = TableData 112 = rim,
                 TableData 114 = rim;
@@ -17,7 +18,11 @@ codeunit 50002 "Gestion Proyecto"
         PurchInvHeader: Record "Purch. Inv. Header";
         PurchCrMemoHeader: Record "Purch. Cr. Memo Hdr.";
     BEGIN
-
+        if CopyStr(Rec."Bill-to Contact", 1, 9) = 'TRASPASO|' then begin
+            CrearProyectoTraspasadoEnDestino(
+                Rec, CopyStr(Rec."Bill-to Contact", 10, MaxStrLen(Rec."Bill-to Contact") - 9));
+            exit;
+        end;
 
         /*             {Ventana.OPEN('############1## de #############2##');
                     rJob.SETFILTER(rJob."Proyecto en empresa Origen",'<>%1','');
@@ -433,7 +438,12 @@ codeunit 50002 "Gestion Proyecto"
         rInf: Record "Company Information";
         rProd: Record "Produccines Relacionadas";
         rProd2: Record "Produccines Relacionadas";
+        JobsSetupFunciones: Record "Jobs Setup";
     BEGIN
+        if JobsSetupFunciones.Get() and JobsSetupFunciones."Traspaso IC en sesión destino" then begin
+            LanzarTraspasoProyectoEnDestino(rJob);
+            exit;
+        end;
         JobPlanningLine.SETRANGE(JobPlanningLine."Job No.", rJob."No.");
         if JobPlanningLine.FINDFIRST THEN
             REPEAT
@@ -2088,6 +2098,7 @@ codeunit 50002 "Gestion Proyecto"
         RecursoDestino: Record Resource;
         NoDestino: Code[20];
     begin
+        if ContratoDestino."Sell-to Customer No." = '' Then Exit;
         if LineaOrigen.Type = LineaOrigen.Type::Resource then begin
             RecursoOrigen.Get(LineaOrigen."No.");
             if RecursoOrigen."Nº En Empresa origen" = '' then
@@ -2104,14 +2115,15 @@ codeunit 50002 "Gestion Proyecto"
         LineaDestino."Document Type" := ContratoDestino."Document Type";
         LineaDestino."Document No." := ContratoDestino."No.";
         LineaDestino."Line No." := UltLineNo;
-        LineaDestino.Insert(true);
-        LineaDestino.Validate("Sell-to Customer No.", ContratoDestino."Sell-to Customer No.");
-        LineaDestino.Validate(Type, LineaOrigen.Type);
+        LineaDestino."Sell-to Customer No." := ContratoDestino."Sell-to Customer No.";
+        LineaDestino.Insert(false);
+        LineaDestino."Sell-to Customer No." := ContratoDestino."Sell-to Customer No.";
+        LineaDestino.Type := LineaOrigen.Type;
         if LineaOrigen.Type <> LineaOrigen.Type::" " then
-            LineaDestino.Validate("No.", NoDestino);
-        LineaDestino.Validate(Description, LineaOrigen.Description);
+            LineaDestino."No." := NoDestino;
+        LineaDestino.Description := LineaOrigen.Description;
         if LineaOrigen.Type = LineaOrigen.Type::Resource then
-            LineaDestino.Validate("Cód. proveedor", LineaOrigen."Cód. proveedor");
+            LineaDestino."Cód. proveedor" := LineaOrigen."Cód. proveedor";
         ActualizarLineaContratoInterempresa(
             EmpresaDestino, ContratoDestino, LineaDestino, LineaOrigen, PrecioCompra, DtoCompra, JobNoDestino);
     end;
@@ -3892,6 +3904,7 @@ codeunit 50002 "Gestion Proyecto"
                     lSalesHeader."Factura propuesta sistema" := TRUE;
                     lSalesHeader."Albarán Empresa Origen" := r121t."Document No.";
                     lSalesHeader.INSERT;
+
                 END;
                 rLin2.CHANGECOMPANY(r121t."Periodo de Pago");
                 //rLin2.TRANSFERFIELDS(r121t);
@@ -4228,6 +4241,546 @@ codeunit 50002 "Gestion Proyecto"
                     if rJob.Get(SalesHeader."Nº Proyecto") then
                         CreaFacturaVenta(rJob, SalesHeader, SalesHeader."Posting Description", InsertadaLineaInterempresa);
             until SalesHeader.Next() = 0;
+    end;
+
+    local procedure LanzarTraspasoProyectoEnDestino(Proyecto: Record Job)
+    var
+        LineaProyecto: Record "Job Planning Line";
+        Recurso: Record Resource;
+        EmpresasDestino: List of [Text];
+        EmpresaDestino: Text;
+        Parametro: Record Job temporary;
+        IdSesion: Integer;
+        SesionesLanzadas: Dictionary of [Integer, Text];
+    begin
+        LineaProyecto.SetRange("Job No.", Proyecto."No.");
+        if LineaProyecto.FindSet() then
+            repeat
+                if Recurso.Get(LineaProyecto."No.") then
+                    if (Recurso."Empresa Origen" <> '') and
+                       (Recurso."Empresa Origen" <> CompanyName) and
+                       (Recurso."Nº En Empresa origen" <> '')
+                    then begin
+                        if LineaProyecto."Unit Cost" = 0 then
+                            Error(
+                                'No puede crear líneas de recursos de otra empresa sin precio de compra, revise la línea %1 con el recurso %2 del proyecto %3.',
+                                LineaProyecto."Line No.", LineaProyecto."No.", LineaProyecto."Job No.");
+                        if LineaProyecto."% Dto. Compra" = 0 then
+                            Error(
+                                'No puede traspasar líneas de recursos de otra empresa sin %% Dto. Compra, revise la línea %1 con el recurso %2 del proyecto %3.',
+                                LineaProyecto."Line No.", LineaProyecto."No.", LineaProyecto."Job No.");
+                        if not EmpresasDestino.Contains(Recurso."Empresa Origen") then
+                            EmpresasDestino.Add(Recurso."Empresa Origen");
+                    end;
+            until LineaProyecto.Next() = 0;
+
+        if EmpresasDestino.Count() = 0 then
+            Error(
+                'El proyecto %1 no tiene líneas con recursos de otra empresa, no hay nada que traspasar.',
+                Proyecto."No.");
+
+        Commit();
+        foreach EmpresaDestino in EmpresasDestino do begin
+            Parametro := Proyecto;
+            Parametro."Bill-to Contact" := CopyStr(
+                'TRASPASO|' + CompanyName, 1, MaxStrLen(Parametro."Bill-to Contact"));
+            if not Session.StartSession(
+                IdSesion, Codeunit::"Gestion Proyecto", EmpresaDestino, Parametro)
+            then
+                Error(
+                    'No se ha podido iniciar la sesión para traspasar el proyecto %1 a la empresa %2.',
+                    Proyecto."No.", EmpresaDestino);
+            SesionesLanzadas.Add(IdSesion, EmpresaDestino);
+        end;
+
+        MostrarResultadoSesiones(Proyecto, SesionesLanzadas);
+    end;
+
+    local procedure MostrarResultadoSesiones(Proyecto: Record Job; SesionesLanzadas: Dictionary of [Integer, Text])
+    var
+        EventoSesion: Record "Session Event";
+        ProyectoDestino: Record Job;
+        IdSesion: Integer;
+        EmpresaDestino: Text;
+        Resultado: TextBuilder;
+        Espera: Integer;
+        Terminada: Boolean;
+    begin
+        foreach IdSesion in SesionesLanzadas.Keys() do begin
+            EmpresaDestino := SesionesLanzadas.Get(IdSesion);
+
+            Terminada := false;
+            for Espera := 1 to 60 do
+                if not Terminada then begin
+                    Sleep(1000);
+                    EventoSesion.Reset();
+                    EventoSesion.SetRange("Session ID", IdSesion);
+                    EventoSesion.SetRange("Event Type", EventoSesion."Event Type"::Logoff);
+                    Terminada := EventoSesion.FindLast();
+                end;
+
+            Resultado.AppendLine(StrSubstNo('%1 (sesión %2):', EmpresaDestino, IdSesion));
+
+            if not Terminada then
+                Resultado.AppendLine('  La sesión sigue en ejecución, revise el resultado más tarde.')
+            else
+                if EventoSesion.Comment <> '' then
+                    Resultado.AppendLine('  Error: ' + EventoSesion.Comment)
+                else begin
+                    ProyectoDestino.ChangeCompany(EmpresaDestino);
+                    ProyectoDestino.SetRange("Proyecto en empresa Origen", Proyecto."No.");
+                    ProyectoDestino.SetRange("Empresa Origen", CompanyName);
+                    if ProyectoDestino.FindLast() then
+                        Resultado.AppendLine('  Proyecto creado: ' + ProyectoDestino."No.")
+                    else
+                        Resultado.AppendLine('  La sesión terminó sin errores pero no se ha creado ningún proyecto.');
+                end;
+        end;
+
+        Message(Resultado.ToText());
+    end;
+
+    local procedure CrearProyectoTraspasadoEnDestino(ProyectoOrigenParametro: Record Job; EmpresaOrigen: Text)
+    var
+        ProyectoOrigen: Record Job;
+        ProyectoDestino: Record Job;
+        ProyectoAnteriorOrigen: Record Job;
+        ProyectoAnteriorDestino: Record Job;
+        LineaOrigen: Record "Job Planning Line";
+        LineaDestino: Record "Job Planning Line";
+        TareaOrigen: Record "Job Task";
+        TareaDestino: Record "Job Task";
+        RecursoOrigen: Record Resource;
+        RecursoDestino: Record Resource;
+        TipoRecurso: Record "Tipo Recurso";
+        Reserva: Record Reserva;
+        Cliente: Record Customer;
+        SocioICOrigen: Record "IC Partner";
+        JobsSetup: Record "Jobs Setup";
+        GrupoContable: Record "Gen. Product Posting Group";
+        CantidadReservar: Decimal;
+        NoProyectoDestino: Code[20];
+    begin
+        ProyectoOrigen.ChangeCompany(EmpresaOrigen);
+        ProyectoOrigen.Get(ProyectoOrigenParametro."No.");
+
+        SocioICOrigen.ChangeCompany(EmpresaOrigen);
+        SocioICOrigen.SetRange("Inbox Details", EmpresaOrigen);
+        if not SocioICOrigen.FindFirst() then
+            Error(
+                'No se encuentra en la empresa %1 el socio interempresa cuyo buzón corresponde a dicha empresa.',
+                EmpresaOrigen);
+        Cliente.SetRange("IC Partner Code", SocioICOrigen.Code);
+        if not Cliente.FindFirst() then
+            Error(
+                'No se encuentra en la empresa %1 el cliente asociado al socio interempresa %2.',
+                CompanyName, SocioICOrigen.Code);
+
+        ProyectoDestino.SetRange("Proyecto en empresa Origen", ProyectoOrigen."No.");
+        ProyectoDestino.SetRange("Bill-to Customer No.", Cliente."No.");
+        if ProyectoDestino.FindFirst() then begin
+            Reserva.SetRange("Nº Proyecto", ProyectoDestino."No.");
+            if not Reserva.IsEmpty() then
+                Error(
+                    'El proyecto %1 en la empresa %2 tiene reservas.',
+                    ProyectoDestino."No.", CompanyName);
+            if ProyectoDestino.Status = ProyectoDestino.Status::Open then
+                Error(
+                    'El proyecto %1 en la empresa %2 está en estado Contrato.',
+                    ProyectoDestino."No.", CompanyName);
+            BorrarProyectoTraspasado(ProyectoDestino);
+        end;
+
+        JobsSetup.Get();
+        ProyectoDestino.Init();
+        ProyectoDestino.TransferFields(ProyectoOrigen, false);
+        ProyectoDestino."No." := GetNextNoEmp(
+            JobsSetup."Job Nos.", WorkDate(), true, CopyStr(CompanyName, 1, 30));
+        NoProyectoDestino := ProyectoDestino."No.";
+        ProyectoDestino."Proyecto en empresa Origen" := ProyectoOrigen."No.";
+        ProyectoDestino."Empresa Origen" := CopyStr(
+            EmpresaOrigen, 1, MaxStrLen(ProyectoDestino."Empresa Origen"));
+        ProyectoDestino."Proyecto origen" := '';
+        ProyectoDestino."Proyecto original" := '';
+        ProyectoDestino."Bill-to Contact" := '';
+        ProyectoDestino.Status := ProyectoDestino.Status::Quote;
+
+        if ProyectoOrigen."Proyecto origen" <> '' then begin
+            ProyectoAnteriorOrigen.ChangeCompany(EmpresaOrigen);
+            if ProyectoAnteriorOrigen.Get(ProyectoOrigen."Proyecto origen") then begin
+                ProyectoAnteriorDestino.SetRange(
+                    "Proyecto en empresa Origen", ProyectoAnteriorOrigen."No.");
+                ProyectoAnteriorDestino.SetRange("Bill-to Customer No.", Cliente."No.");
+                if not ProyectoAnteriorDestino.FindFirst() then
+                    Error(
+                        'El proyecto %1 es una renovación, pero no se encuentra en %2 el proyecto anterior relacionado con %3.',
+                        ProyectoOrigen."No.", CompanyName, ProyectoAnteriorOrigen."No.");
+                ProyectoDestino."Proyecto origen" := ProyectoAnteriorDestino."No.";
+                ProyectoDestino."Proyecto original" := ProyectoAnteriorDestino."Proyecto original";
+            end;
+        end;
+
+        LineaOrigen.ChangeCompany(EmpresaOrigen);
+        LineaOrigen.SetRange("Job No.", ProyectoOrigen."No.");
+        if LineaOrigen.FindSet() then
+            repeat
+                RecursoOrigen.ChangeCompany(EmpresaOrigen);
+                if RecursoOrigen.Get(LineaOrigen."No.") then
+                    if (RecursoOrigen."Empresa Origen" = CompanyName) and
+                       (RecursoOrigen."Nº En Empresa origen" <> '') and
+                       RecursoDestino.Get(RecursoOrigen."Nº En Empresa origen")
+                    then begin
+                        ProyectoDestino."Global Dimension 1 Code" :=
+                            RecursoDestino."Global Dimension 1 Code";
+                        ProyectoDestino."Global Dimension 2 Code" :=
+                            RecursoDestino."Global Dimension 2 Code";
+                    end;
+            until (LineaOrigen.Next() = 0) or
+                  (ProyectoDestino."Global Dimension 1 Code" <> '') or
+                  (ProyectoDestino."Global Dimension 2 Code" <> '');
+
+        ProyectoDestino.Validate("Bill-to Customer No.", Cliente."No.");
+        ProyectoDestino."Cód. vendedor" := Cliente."Salesperson Code";
+        ProyectoDestino.Insert(true);
+
+        TareaOrigen.ChangeCompany(EmpresaOrigen);
+        TareaOrigen.SetRange("Job No.", ProyectoOrigen."No.");
+        if TareaOrigen.FindSet() then
+            repeat
+                if not TareaDestino.Get(NoProyectoDestino, TareaOrigen."Job Task No.") then begin
+                    TareaDestino := TareaOrigen;
+                    TareaDestino."Job No." := NoProyectoDestino;
+                    TareaDestino."Job Posting Group" := ProyectoDestino."Job Posting Group";
+                    TareaDestino."Global Dimension 1 Code" := ProyectoDestino."Global Dimension 1 Code";
+                    TareaDestino."Global Dimension 2 Code" := ProyectoDestino."Global Dimension 2 Code";
+                    TareaDestino."Global Dimension 3 Code" := ProyectoDestino."Global Dimension 3 Code";
+                    TareaDestino."Global Dimension 4 Code" := ProyectoDestino."Global Dimension 4 Code";
+                    TareaDestino."Global Dimension 5 Code" := ProyectoDestino."Global Dimension 5 Code";
+                    TareaDestino.Insert(true);
+                end;
+            until TareaOrigen.Next() = 0;
+
+        LineaOrigen.Reset();
+        LineaOrigen.ChangeCompany(EmpresaOrigen);
+        LineaOrigen.SetRange("Job No.", ProyectoOrigen."No.");
+        if LineaOrigen.FindSet() then
+            repeat
+                RecursoOrigen.ChangeCompany(EmpresaOrigen);
+                if RecursoOrigen.Get(LineaOrigen."No.") then
+                    if (RecursoOrigen."Empresa Origen" = CompanyName) and
+                       (RecursoOrigen."Nº En Empresa origen" <> '') and
+                       RecursoDestino.Get(RecursoOrigen."Nº En Empresa origen")
+                    then begin
+                        LineaDestino := LineaOrigen;
+                        LineaDestino."Job No." := NoProyectoDestino;
+                        LineaDestino."No." := RecursoDestino."No.";
+                        LineaDestino.Type := LineaDestino.Type::Resource;
+                        LineaDestino.Validate("No.", RecursoDestino."No.");
+                        LineaDestino.Validate(Quantity, LineaOrigen.Quantity);
+                        LineaDestino."Crear pedidos" := LineaDestino."Crear pedidos"::"De Venta";
+                        LineaDestino."Precio Tarifa" := LineaOrigen."Unit Cost";
+                        LineaDestino.TestField("Precio Tarifa");
+                        LineaDestino."Dto. Tarifa" := LineaOrigen."% Dto. Compra";
+                        LineaDestino.Validate(
+                            "Unit Price",
+                            Round(
+                                LineaDestino."Precio Tarifa" *
+                                (1 - LineaDestino."Dto. Tarifa" / 100), 0.01));
+                        LineaDestino."Recurso en Empresa Origen" := LineaOrigen."No.";
+                        LineaDestino."Linea en Empresa Origen" := LineaOrigen."Line No.";
+                        LineaDestino."% Dto. Venta 1" := 0;
+                        LineaDestino."% Dto. Venta" := 0;
+                        LineaDestino."% Dto. Compra" := 0;
+                        LineaDestino."Compra a-Nº proveedor" := '';
+                        LineaDestino."Gen. Bus. Posting Group" := Cliente."Gen. Bus. Posting Group";
+                        LineaDestino."Gen. Prod. Posting Group" := RecursoDestino."Gen. Prod. Posting Group";
+                        if not GrupoContable.Get(RecursoDestino."Gen. Prod. Posting Group") then
+                            Error(
+                                'El recurso %1 está mal configurado en %2. Revíselo para continuar.',
+                                RecursoDestino."No.", CompanyName);
+                        LineaDestino.Validate(
+                            "Shortcut Dimension 1 Code", RecursoDestino."Global Dimension 1 Code");
+                        LineaDestino.Validate(
+                            "Shortcut Dimension 2 Code", RecursoDestino."Global Dimension 2 Code");
+                        LineaDestino.Validate(
+                            "Shortcut Dimension 3 Code", RecursoDestino."Global Dimension 3 Code");
+                        LineaDestino.Validate(
+                            "Shortcut Dimension 4 Code", RecursoDestino."Global Dimension 4 Code");
+                        LineaDestino.Validate(
+                            "Shortcut Dimension 5 Code", RecursoDestino."Global Dimension 5 Code");
+                        CantidadReservar := 0;
+                        TipoRecurso.Reset();
+                        if TipoRecurso.Get(RecursoDestino."Tipo Recurso") then
+                            if TipoRecurso."Crea Reservas" and
+                               not RecursoDestino."Recurso Agrupado" and
+                               not RecursoDestino.Producción
+                            then
+                                CantidadReservar := LineaDestino.Quantity;
+                        if CantidadReservar > 1 then
+                            CantidadReservar := 1;
+                        LineaDestino."Cdad. a Reservar" := CantidadReservar;
+                        LineaDestino.Insert(true);
+                        LineaDestino.UpdateAllAmounts();
+                        PonerCostesProyectoACero(LineaDestino);
+
+                        CopiarTextosProyectoDestino(
+                            EmpresaOrigen, ProyectoOrigen."No.", LineaOrigen,
+                            NoProyectoDestino, RecursoDestino."No.");
+                        if RecursoDestino.Producción then
+                            CopiarProduccionRelacionadaDestino(
+                                EmpresaOrigen, ProyectoOrigen."No.", LineaOrigen,
+                                NoProyectoDestino, RecursoDestino."No.");
+                    end;
+            until LineaOrigen.Next() = 0;
+
+        ProyectoDestino.Get(NoProyectoDestino);
+        ProyectoDestino.Validate("Bill-to Customer No.");
+        ProyectoDestino.Status := ProyectoDestino.Status::Planning;
+        ProyectoDestino.Modify(true);
+    end;
+
+    local procedure BorrarProyectoTraspasado(var ProyectoDestino: Record Job)
+    var
+        Tarea: Record "Job Task";
+        Linea: Record "Job Planning Line";
+        Texto: Record "Texto Presupuesto";
+        Relacion: Record "Produccines Relacionadas";
+    begin
+        Tarea.SetRange("Job No.", ProyectoDestino."No.");
+        Tarea.DeleteAll();
+        Linea.SetRange("Job No.", ProyectoDestino."No.");
+        Linea.DeleteAll();
+        Texto.SetRange("Nº proyecto", ProyectoDestino."No.");
+        Texto.DeleteAll();
+        Relacion.SetRange("Job No.", ProyectoDestino."No.");
+        Relacion.DeleteAll();
+        ProyectoDestino.Delete();
+    end;
+
+    local procedure PonerCostesProyectoACero(var Linea: Record "Job Planning Line")
+    begin
+        Linea."Direct Unit Cost (LCY)" := 0;
+        Linea."Unit Cost (LCY)" := 0;
+        Linea."Unit Cost" := 0;
+        Linea."Total Cost (LCY)" := 0;
+        Linea."Total Cost" := 0;
+        Linea.Modify(true);
+    end;
+
+    local procedure CopiarTextosProyectoDestino(
+        EmpresaOrigen: Text;
+        NoProyectoOrigen: Code[20];
+        LineaOrigen: Record "Job Planning Line";
+        NoProyectoDestino: Code[20];
+        NoRecursoDestino: Code[20])
+    var
+        TextoOrigen: Record "Texto Presupuesto";
+        TextoDestino: Record "Texto Presupuesto";
+    begin
+        TextoOrigen.ChangeCompany(EmpresaOrigen);
+        TextoOrigen.SetRange("Nº proyecto", NoProyectoOrigen);
+        TextoOrigen.SetRange("Cód. tarea", LineaOrigen."Job Task No.");
+        TextoOrigen.SetRange("Nº linea aux", LineaOrigen."Line No.");
+        if TextoOrigen.FindSet() then
+            repeat
+                TextoDestino := TextoOrigen;
+                TextoDestino."Nº proyecto" := NoProyectoDestino;
+                TextoDestino."Nº" := NoRecursoDestino;
+                TextoDestino.Insert(true);
+            until TextoOrigen.Next() = 0;
+    end;
+
+    local procedure CopiarProduccionRelacionadaDestino(
+        EmpresaOrigen: Text;
+        NoProyectoOrigen: Code[20];
+        LineaOrigen: Record "Job Planning Line";
+        NoProyectoDestino: Code[20];
+        NoRecursoDestino: Code[20])
+    var
+        RelacionOrigen: Record "Produccines Relacionadas";
+        RelacionDestino: Record "Produccines Relacionadas";
+        RecursoRelacionadoOrigen: Record Resource;
+    begin
+        RelacionOrigen.ChangeCompany(EmpresaOrigen);
+        RelacionOrigen.SetRange("Job No.", NoProyectoOrigen);
+        RelacionOrigen.SetRange("Line No.", LineaOrigen."Line No.");
+        RelacionDestino.SetRange("Job No.", NoProyectoDestino);
+        RelacionDestino.SetRange("Line No.", LineaOrigen."Line No.");
+        RelacionDestino.DeleteAll(true);
+        if RelacionOrigen.FindSet() then
+            repeat
+                RelacionDestino := RelacionOrigen;
+                RelacionDestino."Job No." := NoProyectoDestino;
+                RelacionDestino."No." := NoRecursoDestino;
+                RecursoRelacionadoOrigen.ChangeCompany(EmpresaOrigen);
+                if RecursoRelacionadoOrigen.Get(RelacionOrigen."No.2") then
+                    if RecursoRelacionadoOrigen."Nº En Empresa origen" <> '' then
+                        RelacionDestino."No.2" := RecursoRelacionadoOrigen."Nº En Empresa origen";
+                if RelacionOrigen."Job No.2" = NoProyectoOrigen then
+                    RelacionDestino."Job No.2" := NoProyectoDestino;
+                if RelacionDestino.Empresa = '' then
+                    RelacionDestino.Empresa := CopyStr(
+                        EmpresaOrigen, 1, MaxStrLen(RelacionDestino.Empresa));
+                if RelacionDestino.Empresa = CompanyName then
+                    RelacionDestino.Empresa := '';
+                RelacionDestino.Insert(true);
+            until RelacionOrigen.Next() = 0;
+    end;
+
+    /// <summary>
+    /// Localiza los proyectos relacionados en otras empresas del grupo a partir de los
+    /// recursos de las líneas del proyecto y los devuelve en una tabla temporal.
+    /// </summary>
+    /// <param name="ProyectoOrigen">Proyecto de la empresa actual.</param>
+    /// <param name="TempProyectoInter">Temporal con los proyectos localizados.</param>
+    /// <returns>Número de proyectos encontrados.</returns>
+    procedure ObtenerProyectosInterempresa(
+        ProyectoOrigen: Record Job;
+        var TempProyectoInter: Record Job temporary): Integer
+    var
+        JobPlanningLine: Record "Job Planning Line";
+        Recurso: Record Resource;
+        Empresa: Record Company;
+        TempEmpresa: Record Company temporary;
+        JobOtraEmpresa: Record Job;
+        Encontrados: Integer;
+    begin
+        TempProyectoInter.Reset();
+        TempProyectoInter.DeleteAll();
+
+        if ProyectoOrigen."No." = '' then
+            exit(0);
+
+        JobPlanningLine.SetRange("Job No.", ProyectoOrigen."No.");
+        JobPlanningLine.SetRange(Type, JobPlanningLine.Type::Resource);
+        if JobPlanningLine.FindSet() then
+            repeat
+                if Recurso.Get(JobPlanningLine."No.") then
+                    if (Recurso."Empresa Origen" <> '') and
+                       (Recurso."Empresa Origen" <> CompanyName) and
+                       (Recurso."Nº En Empresa origen" <> '') then
+                        if not TempEmpresa.Get(Recurso."Empresa Origen") then
+                            if Empresa.Get(Recurso."Empresa Origen") then begin
+                                TempEmpresa := Empresa;
+                                TempEmpresa.Insert();
+                            end;
+            until JobPlanningLine.Next() = 0;
+
+        if TempEmpresa.FindSet() then
+            repeat
+                JobOtraEmpresa.Reset();
+                JobOtraEmpresa.ChangeCompany(TempEmpresa.Name);
+                JobOtraEmpresa.SetCurrentKey("Proyecto en empresa Origen");
+                JobOtraEmpresa.SetRange("Proyecto en empresa Origen", ProyectoOrigen."No.");
+                JobOtraEmpresa.SetRange("Empresa Origen", CompanyName);
+                if JobOtraEmpresa.FindSet() then
+                    repeat
+                        InsertarProyectoInterempresa(
+                            JobOtraEmpresa, TempEmpresa.Name, TempProyectoInter, Encontrados);
+                    until JobOtraEmpresa.Next() = 0;
+            until TempEmpresa.Next() = 0;
+
+        AnadirProyectoEmpresaOrigen(ProyectoOrigen, TempProyectoInter, Encontrados);
+
+        exit(Encontrados);
+    end;
+
+    local procedure AnadirProyectoEmpresaOrigen(
+        ProyectoActual: Record Job;
+        var TempProyectoInter: Record Job temporary;
+        var Encontrados: Integer)
+    var
+        Empresa: Record Company;
+        JobEmpresaOrigen: Record Job;
+    begin
+        if (ProyectoActual."Proyecto en empresa Origen" = '') or
+           (ProyectoActual."Empresa Origen" = '') or
+           (ProyectoActual."Empresa Origen" = CompanyName)
+        then
+            exit;
+
+        if not Empresa.Get(ProyectoActual."Empresa Origen") then
+            exit;
+
+        JobEmpresaOrigen.ChangeCompany(ProyectoActual."Empresa Origen");
+        if not JobEmpresaOrigen.Get(ProyectoActual."Proyecto en empresa Origen") then
+            exit;
+
+        InsertarProyectoInterempresa(
+            JobEmpresaOrigen, ProyectoActual."Empresa Origen", TempProyectoInter, Encontrados);
+    end;
+
+    local procedure InsertarProyectoInterempresa(
+        JobOtraEmpresa: Record Job;
+        EmpresaDondeVive: Text[30];
+        var TempProyectoInter: Record Job temporary;
+        var Encontrados: Integer)
+    begin
+        if (JobOtraEmpresa."No." = '') or (EmpresaDondeVive = '') then
+            exit;
+        if TempProyectoInter.Get(JobOtraEmpresa."No.") then
+            exit;
+
+        TempProyectoInter := JobOtraEmpresa;
+        // El temporal es solo de presentación: reutilizamos el campo para
+        // indicar en qué empresa vive el proyecto, no de dónde procede.
+        TempProyectoInter."Empresa Origen" :=
+            CopyStr(EmpresaDondeVive, 1, MaxStrLen(TempProyectoInter."Empresa Origen"));
+        if TempProyectoInter.Insert() then
+            Encontrados += 1;
+    end;
+
+    /// <summary>
+    /// Localiza los contratos de venta relacionados en otras empresas del grupo a partir
+    /// de los proyectos interempresa del proyecto del contrato.
+    /// </summary>
+    /// <param name="ContratoOrigen">Contrato de la empresa actual.</param>
+    /// <param name="TempContratoInter">Temporal con los contratos localizados.</param>
+    /// <returns>Número de contratos encontrados.</returns>
+    procedure ObtenerContratosInterempresa(
+        ContratoOrigen: Record "Sales Header";
+        var TempContratoInter: Record "Sales Header" temporary): Integer
+    var
+        JobOrigen: Record Job;
+        TempProyectoInter: Record Job temporary;
+        ContratoOtraEmpresa: Record "Sales Header";
+        Encontrados: Integer;
+    begin
+        TempContratoInter.Reset();
+        TempContratoInter.DeleteAll();
+
+        if (ContratoOrigen."No." = '') or (ContratoOrigen."Nº Proyecto" = '') then
+            exit(0);
+
+        if not JobOrigen.Get(ContratoOrigen."Nº Proyecto") then
+            exit(0);
+
+        if ObtenerProyectosInterempresa(JobOrigen, TempProyectoInter) = 0 then
+            exit(0);
+
+        if TempProyectoInter.FindSet() then
+            repeat
+                ContratoOtraEmpresa.Reset();
+                ContratoOtraEmpresa.ChangeCompany(TempProyectoInter."Empresa Origen");
+                ContratoOtraEmpresa.SetRange("Document Type", ContratoOtraEmpresa."Document Type"::Order);
+                ContratoOtraEmpresa.SetRange("Nº Proyecto", TempProyectoInter."No.");
+                if ContratoOtraEmpresa.FindSet() then
+                    repeat
+                        if not TempContratoInter.Get(
+                            ContratoOtraEmpresa."Document Type", ContratoOtraEmpresa."No.")
+                        then begin
+                            TempContratoInter := ContratoOtraEmpresa;
+                            TempContratoInter."Empresa Origen Alb" :=
+                                CopyStr(
+                                    TempProyectoInter."Empresa Origen",
+                                    1, MaxStrLen(TempContratoInter."Empresa Origen Alb"));
+                            if TempContratoInter.Insert() then
+                                Encontrados += 1;
+                        end;
+                    until ContratoOtraEmpresa.Next() = 0;
+            until TempProyectoInter.Next() = 0;
+
+        exit(Encontrados);
     end;
 
     /* BEGIN

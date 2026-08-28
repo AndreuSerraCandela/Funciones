@@ -1381,7 +1381,7 @@ page 50007 "Plazos recursos Matrix"
         Clear(Campanas3);
         Clear(Colores);
         Res.CopyFilters(Rec);
-        Res.SetCurrentKey("Clave orden");
+        //Res.SetCurrentKey("Clave orden");
         if not Res.FindSet() then
             exit;
         repeat

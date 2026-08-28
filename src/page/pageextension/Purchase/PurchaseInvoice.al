@@ -5,7 +5,15 @@ pageextension 80107 "FacturaCompraKuara" extends "Purchase Invoice"
 {
     layout
     {
+        modify("Vendor Invoice No.")
+        {
+            trigger OnDrillDown()
+            begin
+                AbrirFacturaVentaEmpresaOrigen();
+            end;
 
+
+        }
 
         addafter("Vendor Invoice No.")
         {
@@ -180,6 +188,43 @@ pageextension 80107 "FacturaCompraKuara" extends "Purchase Invoice"
             ERROR('La factura que esta contabilizando no coincide con la factura de venta');//,TotalAmount2);
     END;
 
+    local procedure AbrirFacturaVentaEmpresaOrigen()
+    var
+        VendorRec: Record Vendor;
+        IcPartner: Record "IC Partner";
+        SalesInvoiceHeader: Record "Sales Invoice Header";
+        RecRef: RecordRef;
+        Empresa: Text[30];
+        Url: Text;
+    begin
+        if Rec."Vendor Invoice No." = '' then
+            exit;
+        if not VendorRec.Get(Rec."Buy-from Vendor No.") then
+            exit;
+        if not IcPartner.Get(VendorRec."IC Partner Code") then
+            exit;
 
+        Empresa := CopyStr(IcPartner."Inbox Details", 1, MaxStrLen(Empresa));
+        if Empresa = '' then
+            exit;
 
+        SalesInvoiceHeader.ChangeCompany(Empresa);
+        if not SalesInvoiceHeader.Get(Rec."Vendor Invoice No.") then
+            Error(
+                'No se encuentra la factura %1 en la empresa %2.',
+                Rec."Vendor Invoice No.", Empresa);
+
+        SalesInvoiceHeader.SetRecFilter();
+        RecRef.GetTable(SalesInvoiceHeader);
+
+        Url := GetUrl(
+            ClientType::Current,
+            Empresa,
+            ObjectType::Page,
+            Page::"Posted Sales Invoice",
+            RecRef,
+            true);
+
+        Hyperlink(Url);
+    end;
 }

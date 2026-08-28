@@ -117,9 +117,20 @@ page 50154 "SugerenciaMovDiarPagoFactBox"
 
         if GenJnlLine.Amount = 0 then exit;
 
-        BuscarMovimientosClientes(GenJnlLine);
-
-        BuscarMovimientosProveedores(GenJnlLine);
+        // Si ya hay cuenta en la línea, solo se buscan movimientos de esa cuenta.
+        if (GenJnlLine."Account No." <> '') and
+           (GenJnlLine."Account Type" = GenJnlLine."Account Type"::Customer)
+        then
+            BuscarMovimientosClientes(GenJnlLine)
+        else
+            if (GenJnlLine."Account No." <> '') and
+               (GenJnlLine."Account Type" = GenJnlLine."Account Type"::Vendor)
+            then
+                BuscarMovimientosProveedores(GenJnlLine)
+            else begin
+                BuscarMovimientosClientes(GenJnlLine);
+                BuscarMovimientosProveedores(GenJnlLine);
+            end;
         SortBufferByScore(Rec);
         MaxMatchScore := GetMaxMatchScore(Rec);
 
@@ -161,6 +172,11 @@ page 50154 "SugerenciaMovDiarPagoFactBox"
         CustLedgerEntry.SetRange(Open, true);
 
         CustLedgerEntry.SetRange("Remaining Amount", -GenJnlLine.Amount);
+
+        if (GenJnlLine."Account Type" = GenJnlLine."Account Type"::Customer) and
+           (GenJnlLine."Account No." <> '')
+        then
+            CustLedgerEntry.SetRange("Customer No.", GenJnlLine."Account No.");
 
         if CustLedgerEntry.FindSet() then
             repeat
@@ -254,6 +270,11 @@ page 50154 "SugerenciaMovDiarPagoFactBox"
         VendorLedgerEntry.SetRange(Open, true);
 
         VendorLedgerEntry.SetRange("Remaining Amount", -GenJnlLine.Amount);
+
+        if (GenJnlLine."Account Type" = GenJnlLine."Account Type"::Vendor) and
+           (GenJnlLine."Account No." <> '')
+        then
+            VendorLedgerEntry.SetRange("Vendor No.", GenJnlLine."Account No.");
 
         if VendorLedgerEntry.FindSet() then
             repeat

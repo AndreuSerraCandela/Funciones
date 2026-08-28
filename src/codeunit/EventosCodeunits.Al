@@ -698,6 +698,7 @@ codeunit 50015 ControldeEventosCodeunits
             GLEntry.Eliminaciones := TRUE;
         GLEntry.Eliminaciones := GenJournalLine.Eliminaciones;
         GLEntry."Periodo de Pago" := GenJournalLine."Periodo de Pago";
+        GLEntry."Pago Impuestos" := GenJournalLine."Pago Impuestos";
 
     end;
 
@@ -999,13 +1000,14 @@ codeunit 50015 ControldeEventosCodeunits
             SalesHeader.TESTFIELD("Nº Proyecto");                                //MNC001
     end;
 
-    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Sales-Post", 'OnBeforePostCommitSalesDoc', '', false, false)]
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Sales-Post", OnBeforePostCommitSalesDoc, '', false, false)]
     local procedure OnBeforePostCommitSalesDoc(var SalesHeader: Record "Sales Header"; var GenJnlPostLine: Codeunit "Gen. Jnl.-Post Line"; PreviewMode: Boolean; var ModifyHeader: Boolean; var CommitIsSuppressed: Boolean; var TempSalesLineGlobal: Record "Sales Line" temporary)
     Var
         ModifyHeaderSII: boolean;
         GestiónSII: Report "Gestión SII";
         GLSetup: Record "General Ledger Setup";
     begin
+        if SalesHeader."Albarán" = true Then exit;
 
         //-SII
         //-SII 3.0
@@ -1028,7 +1030,26 @@ codeunit 50015 ControldeEventosCodeunits
         //+SII
     end;
 
-    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Sales-Post", 'OnBeforePostSalesDoc', '', false, false)]
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Sales-Post", OnInsertPostedHeadersOnAfterCalcInsertShipmentHeaderNeeded, '', false, false)]
+    local procedure OnInsertPostedHeadersOnAfterCalcInsertShipmentHeaderNeeded(var SalesHeader: Record "Sales Header"; var TempWarehouseShipmentHeader: Record "Warehouse Shipment Header" temporary; var TempWarehouseReceiptHeader: Record "Warehouse Receipt Header" temporary; var InsertShipmentHeaderNeeded: Boolean)
+    begin
+        if SalesHeader."Albarán" = true Then SalesHeader."Document Type" := SalesHeader."Document Type"::Order;
+    end;
+
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Sales-Post", OnInsertPostedHeadersOnAfterInsertShipmentHeader, '', false, false)]
+    local procedure OnInsertPostedHeadersOnAfterInsertShipmentHeader(var SalesHeader: Record "Sales Header")
+    begin
+        if SalesHeader."Albarán" = true Then SalesHeader."Document Type" := SalesHeader."Document Type"::Invoice;
+    end;
+
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Sales-Post", OnBeforeTestSalesLineJob, '', false, false)]
+    local procedure OnBeforeTestSalesLineJob(SalesLine: Record "Sales Line"; var SkipTestJobNo: Boolean)
+    begin
+        SkipTestJobNo := true;
+    end;
+
+
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Sales-Post", OnBeforePostSalesDoc, '', false, false)]
     local procedure OnBeforePostSalesDoc(var SalesHeader: Record "Sales Header"; CommitIsSuppressed: Boolean; PreviewMode: Boolean; var HideProgressWindow: Boolean)
     Var
         GestiónSII: Report "Gestión SII";
@@ -1261,6 +1282,13 @@ codeunit 50015 ControldeEventosCodeunits
         end;
     end;
 
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Sales-Post", OnPostSalesLineOnBeforeTestJobNo, '', false, false)]
+    local procedure OnPostSalesLineOnBeforeTestJobNo(SalesLine: Record "Sales Line"; var IsHandled: Boolean)
+    begin
+        IsHandled := true;
+    end;
+
+
     // local procedure OnAfterCopyToTempLines(var TempSalesLine: Record "Sales Line" temporary; SalesHeader: Record "Sales Header")
     // var
     //     SelesDesgl: Record "Sales Shipment Line";
@@ -1281,7 +1309,15 @@ codeunit 50015 ControldeEventosCodeunits
 
     [EventSubscriber(ObjectType::Codeunit, Codeunit::"Sales-Post", OnBeforePostSalesLines, '', false, false)]
     local procedure OnBeforePostSalesLines(var SalesHeader: Record "Sales Header"; var TempSalesLineGlobal: Record "Sales Line" temporary; var TempVATAmountLine: Record "VAT Amount Line" temporary)
+    var
+        SalesLine: Record "Sales Line";
     begin
+        if SalesHeader."Albarán" = true Then begin
+            //generar lineas
+            TempSalesLineGlobal.Reset();
+            SalesLine.SETRANGE(SalesLine."Document No.", SalesHeader."No.");
+            exit;
+        end;
 #pragma warning restore AL0432
         if SalesHeader."Document Type" in [SalesHeader."Document Type"::Invoice, SalesHeader."Document Type"::"Credit Memo"] Then
             ContabAlb.Desglosar(SalesHeader);

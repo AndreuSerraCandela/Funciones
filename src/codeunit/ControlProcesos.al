@@ -4103,12 +4103,16 @@ VAR TempVATAmountLineRemainder: Record "VAT Amount Line" temporary);
     procedure AsignarProduccionAutomaticaLinea(var LineaProd: Record "Job Planning Line"; Borrar: Boolean): Integer
     var
         ResourceProd: Record Resource;
+        ResourceReserva: Record Resource;
         Reserva: Record Reserva;
         JobsSetup: Record "Jobs Setup";
+        TipoRecursoProd: Record "Tipo Recurso";
         TipoSoporteProd: Code[20];
         Creadas: Integer;
         EmpresaReservas: Text;
         ProyectoReservas: Code[20];
+        produccinesRelacionadas: Record "Produccines Relacionadas";
+        RepartirTodasReservas: Boolean;
     begin
         JobsSetup.ChangeCompany('Malla Publicidad');
         if not JobsSetup.Get() then
@@ -4129,19 +4133,42 @@ VAR TempVATAmountLineRemainder: Record "VAT Amount Line" temporary);
             exit(0);
 
         TipoSoporteProd := TipoSoporteDeProduccion(ResourceProd);
+        if TipoRecursoProd.Get(ResourceProd."Tipo Recurso") then
+            RepartirTodasReservas := TipoRecursoProd."Reparto todas las reservas";
         Reserva.ChangeCompany(EmpresaReservas);
+        ResourceReserva.ChangeCompany(EmpresaReservas);
         Reserva.SetRange("Nº Proyecto", ProyectoReservas);
-        Reserva.SetRange("Tipo Recurso", TipoSoporteProd);
-        if not Reserva.FindSet() then
+        //if not RepartirTodasReservas then
+        //            Reserva.SetRange("Tipo Recurso", TipoSoporteProd);
+        if not Reserva.FindSet() then begin
+            // si ya esta asignado, no lo asigna de nuevo
+            produccinesRelacionadas.SetRange("Line No.", LineaProd."Line No.");
+            produccinesRelacionadas.SetRange("Job No.", LineaProd."Job No.");
+            produccinesRelacionadas.SetRange("No.", LineaProd."No.");
+            if produccinesRelacionadas.FindSet() then
+                exit(0);
+        end;
+        if not Reserva.FindSet() then begin
+            if RepartirTodasReservas then
+                Error(
+                    'No hay reservas en el proyecto %1 de la empresa %2.',
+                    ProyectoReservas, EmpresaReservas);
             Error(
                 'No hay reservas para el tipo de recurso %1, en el proyecto %2 de la empresa %3.',
                 TipoSoporteProd, ProyectoReservas, EmpresaReservas);
+        end;
 
         if Borrar then
             BorrarRelacionesProduccionLinea(LineaProd, EmpresaReservas, ProyectoReservas);
         repeat
-            if InsertarRelacionProduccionReserva(LineaProd, Reserva, EmpresaReservas) then
-                Creadas += 1;
+            If not RepartirTodasReservas then begin
+                if ResourceReserva.Get(Reserva."Nº Recurso") then
+                    if ResourceReserva."Tipo Recurso" = TipoSoporteProd then
+                        if InsertarRelacionProduccionReserva(LineaProd, Reserva, EmpresaReservas) then
+                            Creadas += 1
+            end else
+                if InsertarRelacionProduccionReserva(LineaProd, Reserva, EmpresaReservas) then
+                    Creadas += 1;
         until Reserva.Next() = 0;
 
         exit(Creadas);
@@ -4177,7 +4204,7 @@ VAR TempVATAmountLineRemainder: Record "VAT Amount Line" temporary);
                         HayDestino := true;
             until (Linea.Next() = 0) or HayDestino;
 
-        
+
 
         exit(HayProduccion and not HayDestino);
     end;

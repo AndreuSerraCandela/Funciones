@@ -3,7 +3,7 @@
 /// </summary>
 page 50012 "Lista de facturas"
 {
-    CardPageID = "Posted Sales Invoice";
+    //CardPageID = "Posted Sales Invoice";
     Editable = false;
     PageType = ListPart;
     //PromotedActionCategories = 'Nuevo,Proceso,Informes,Factura,Navegar,Correción,Imprimir/Enviar';
@@ -35,6 +35,16 @@ page 50012 "Lista de facturas"
                     AboutTitle = 'The final invoice number (No.)';
                     AboutText = 'This is the invoice number uniquely identifying each posted sale. Your customers see this number on the invoices they receive from you.';
                     ToolTip = 'Specifies the number of the involved entry or record, according to the specified number series.';
+                    trigger OnLookup(var Text: Text): Boolean
+                    begin
+                        AbrirFacturaEmpresa();
+                        exit(true);
+                    end;
+
+                    trigger OnDrillDown()
+                    begin
+                        AbrirFacturaEmpresa();
+                    end;
                 }
                 field("Order No."; Rec."Order No.")
                 {
@@ -49,6 +59,17 @@ page 50012 "Lista de facturas"
                     ApplicationArea = Basic, Suite;
                     Caption = 'Nº Cliente';
                     ToolTip = 'Specifies the number of the customer the invoice concerns.';
+                    //AbrirClienteEmpresa();
+                    trigger OnLookup(var Text: Text): Boolean
+                    begin
+                        AbrirClienteEmpresa();
+                        exit(true);
+                    end;
+
+                    trigger OnDrillDown()
+                    begin
+                        AbrirClienteEmpresa();
+                    end;
                 }
                 field("Customer Order No."; Rec."Customer Order No.")
                 {
@@ -1029,6 +1050,65 @@ page 50012 "Lista de facturas"
         END;
     END;
 
+    local procedure AbrirFacturaEmpresa()
+    var
+        SalesInvoiceHeader: Record "Sales Invoice Header";
+        RecRef: RecordRef;
+        Url: Text;
+    begin
+        if wEmpresa = '' then begin
+            page.RunModal(Page::"Posted Sales Invoice", Rec);
+            exit;
+        end;
+        SalesInvoiceHeader.ChangeCompany(wEmpresa);
+
+        if not SalesInvoiceHeader.Get(Rec."No.") then
+            Error(
+                'No se encuentra la factura %1 en la empresa %2.',
+                Rec."No.", wEmpresa);
+
+        SalesInvoiceHeader.SetRecFilter();
+        RecRef.GetTable(SalesInvoiceHeader);
+
+        Url := GetUrl(
+            ClientType::Current,
+            wEmpresa,
+            ObjectType::Page,
+            Page::"Posted Sales Invoice",
+            RecRef,
+            true);
+
+        Hyperlink(Url);
+    end;
+
+    local procedure AbrirClienteEmpresa()
+    var
+        Customer: Record Customer;
+        RecRef: RecordRef;
+        Url: Text;
+    begin
+        if wEmpresa = '' then begin
+            page.RunModal(Page::"Customer Card", Rec);
+            exit;
+        end;
+        Customer.ChangeCompany(wEmpresa);
+        if not Customer.Get(Rec."Sell-to Customer No.") then
+            Error(
+                'No se encuentra el cliente %1 en la empresa %2.',
+                Rec."Sell-to Customer No.", wEmpresa);
+        Customer.SetRecFilter();
+        RecRef.GetTable(Customer);
+
+        Url := GetUrl(
+            ClientType::Current,
+            wEmpresa,
+            ObjectType::Page,
+            Page::"Customer Card",
+            RecRef,
+            true);
+        Hyperlink(Url);
+    end;
+
     PROCEDURE Empresa(pEmpresa: Text[30]; pActualiza: Boolean; pPdte: Boolean);
     VAR
         rIc: Record 413;
@@ -1082,7 +1162,7 @@ page 50012 "Lista de facturas"
 }
 page 50013 "Lista de Abonos"
 {
-    CardPageID = "Posted Sales Credit Memo";
+    //  CardPageID = "Posted Sales Credit Memo";
     Editable = false;
     PageType = ListPart;
     QueryCategory = 'Posted Sales Credit Memos';
@@ -1107,11 +1187,31 @@ page 50013 "Lista de Abonos"
                     ApplicationArea = All;
                     ToolTip = 'Specifies the number of the involved entry or record, according to the specified number series.';
                     StyleExpr = Color;
+                    trigger OnLookup(var Text: Text): Boolean
+                    begin
+                        AbrirAbonoEmpresa();
+                        exit(true);
+                    end;
+
+                    trigger OnDrillDown()
+                    begin
+                        AbrirAbonoEmpresa();
+                    end;
                 }
                 field("Sell-to Customer No."; Rec."Sell-to Customer No.")
                 {
                     ApplicationArea = Basic, Suite;
                     ToolTip = 'Specifies the number of the customer.';
+                    trigger OnLookup(var Text: Text): Boolean
+                    begin
+                        AbrirClienteAbonoEmpresa();
+                        exit(true);
+                    end;
+
+                    trigger OnDrillDown()
+                    begin
+                        AbrirClienteAbonoEmpresa();
+                    end;
                 }
                 field("Customer Order No."; Rec."Customer Order No.")
                 {
@@ -1925,6 +2025,65 @@ page 50013 "Lista de Abonos"
 
         END;
     END;
+
+    local procedure AbrirAbonoEmpresa()
+    var
+        SalesCrMemoHeader: Record "Sales Cr.Memo Header";
+        RecRef: RecordRef;
+        Url: Text;
+    begin
+        if wEmpresa = '' then begin
+            page.RunModal(Page::"Posted Sales Credit Memo", Rec);
+            exit;
+        end;
+        SalesCrMemoHeader.ChangeCompany(wEmpresa);
+
+        if not SalesCrMemoHeader.Get(Rec."No.") then
+            Error(
+                'No se encuentra el abono %1 en la empresa %2.',
+                Rec."No.", wEmpresa);
+
+        SalesCrMemoHeader.SetRecFilter();
+        RecRef.GetTable(SalesCrMemoHeader);
+
+        Url := GetUrl(
+            ClientType::Current,
+            wEmpresa,
+            ObjectType::Page,
+            Page::"Posted Sales Credit Memo",
+            RecRef,
+            true);
+
+        Hyperlink(Url);
+    end;
+
+    local procedure AbrirClienteAbonoEmpresa()
+    var
+        Customer: Record Customer;
+        RecRef: RecordRef;
+        Url: Text;
+    begin
+        if wEmpresa = '' then begin
+            page.RunModal(Page::"Customer Card", Rec);
+            exit;
+        end;
+        Customer.ChangeCompany(wEmpresa);
+        if not Customer.Get(Rec."Sell-to Customer No.") then
+            Error(
+                'No se encuentra el cliente %1 en la empresa %2.',
+                Rec."Sell-to Customer No.", wEmpresa);
+        Customer.SetRecFilter();
+        RecRef.GetTable(Customer);
+
+        Url := GetUrl(
+            ClientType::Current,
+            wEmpresa,
+            ObjectType::Page,
+            Page::"Customer Card",
+            RecRef,
+            true);
+        Hyperlink(Url);
+    end;
 
     PROCEDURE Empresa(pEmpresa: Text[30]; pActualiza: Boolean; pPdte: Boolean);
     VAR

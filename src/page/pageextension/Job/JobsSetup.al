@@ -56,6 +56,11 @@ pageextension 80150 JobsSetup extends "Jobs Setup"
                     ApplicationArea = All;
                     ToolTip = 'Si está activado, las producciones relacionadas se asignan automáticamente en proyectos mixtos según tipo de recurso. En proyectos solo de producción se mantiene la asignación manual.';
                 }
+                field("Traspaso IC en sesión destino"; Rec."Traspaso IC en sesión destino")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'Si está activado: crea proyectos IC en sesión destino (Presupuesto) y, al registrar venta con compra asociada, intenta registrar esa compra en destino. Desactivado mantiene buzón / cola ContabilizaInter.';
+                }
 
             }
             group(Cláusulas)

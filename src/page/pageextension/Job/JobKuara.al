@@ -607,9 +607,18 @@ pageextension 80111 "JobKuara" extends "Job Card"
                 Image = ContractPayment;
                 //PushAction=RunObject;
                 Caption = '&Contrato Venta';
-                RunObject = Page "Ficha Contrato Venta";
-                //RunPageView=SORTING("Nº Proyecto");
-                RunPageLink = "Nº Proyecto" = FIELD("No.");
+                trigger OnAction()
+                var
+                    Contrato: Record "Sales Header";
+                begin
+                    Contrato.SetRange("Nº Proyecto", Rec."No.");
+                    Contrato.SetFilter("Nº Contrato", '%1', '');
+                    Contrato.SetRange("Document Type", Contrato."Document Type"::Order);
+                    if Contrato.FindFirst() then
+                        page.Run(Page::"Ficha Contrato Venta", Contrato)
+                    else
+                        Error('No hay contrato de venta asociado al proyecto');
+                end;
             }
             action("&Pedidos Compra")
             {
