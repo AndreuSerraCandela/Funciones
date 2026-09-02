@@ -149,6 +149,8 @@ codeunit 7001100 "Registro Compra IC Sesion"
         Espera: Integer;
         Terminada: Boolean;
     begin
+        exit(true);
+        //Hasta que vuelva
         ErrorTexto := '';
         PurchHeader.ChangeCompany(EmpresaDestino);
         if not PurchHeader.Get(TipoDoc, NumeroCompra) then begin
