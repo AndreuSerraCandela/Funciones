@@ -4171,6 +4171,11 @@ VAR TempVATAmountLineRemainder: Record "VAT Amount Line" temporary);
                     Creadas += 1;
         until Reserva.Next() = 0;
 
+        if (Creadas = 0) and (not RepartirTodasReservas) then
+            Error(
+                'No es posible asignar la producción. No hay recursos del tipo %1 en las reservas del proyecto %2.',
+                TipoSoporteProd, ProyectoReservas);
+
         exit(Creadas);
     end;
 
