@@ -779,6 +779,8 @@ codeunit 50001 "Gestion Facturación"
                 REPEAT
                     // $003
                     if (rLin.Type.AsInteger() <> 0) THEN BEGIN
+                        if (rLin.Type = rLin.Type::Resource) and (rLin."No." = '') then
+                            Error('La línea %1 del contrato %2 no tiene recurso. Complétela o bórrela antes de proponer la facturación.', rLin."Line No.", rCab."No.");
                         rLin.TESTFIELD("Shortcut Dimension 1 Code");
                         rLin.TESTFIELD("Shortcut Dimension 2 Code");
                     END;
@@ -1278,6 +1280,11 @@ codeunit 50001 "Gestion Facturación"
 
         if wMsg THEN                        //$010
             MESSAGE(Text016);                 //$010
+
+        rLin.SETRANGE("Linea Marcada a Borrador", TRUE);
+        rLin.SETFILTER("Cantidad a Borrador", '<>%1', 0);
+        if rLin.IsEmpty() then
+            Error('No hay líneas que facturar para el periodo %1 a %2 en el contrato %3.', fechaI, fechaF, rCab."No.");
 
         COMMIT;
 

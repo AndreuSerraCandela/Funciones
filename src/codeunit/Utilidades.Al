@@ -717,8 +717,8 @@ codeunit 7001112 Utilitis
                 Res.TESTFIELD(Blocked, FALSE);
             If Not Tipo.GET(Res."Tipo Recurso") THEN
                 Tipo.Init();
-            If Not ((Res."Recurso Agrupado") Or (Tipo."Crea Reservas")) THEN
-                JobPlanningLine."Sin Producción" := TRUE;
+            // If Not ((Res."Recurso Agrupado") Or (Tipo."Crea Reservas")) THEN
+            //   JobPlanningLine."Sin Producción" := TRUE;
             if JobPlanningLine."Recurso Agrupado" then exit;
             if Res."Producción" then exit;
             if Not Tipo."Crea Reservas" then exit;
@@ -845,6 +845,22 @@ codeunit 7001112 Utilitis
     begin
         exit(Control.compruebaPermisos(UserSecurityId, 'ADMMALLA', Companyname));
 
+    end;
+
+    procedure RepararEnlacesProduccionFactura(Factura: Record "Sales Header")
+    var
+        Resultado: Text;
+    begin
+        if not PermisoAdm() then
+            Error('No tiene permisos para reparar enlaces de producción interempresa.');
+        if not Confirm(
+            'Se revisarán y repararán los enlaces de producción interempresa del proyecto %1. ¿Desea continuar?',
+            false, Factura."Nº Proyecto")
+        then
+            exit;
+
+        Resultado := Procesos.RepararEnlacesProduccionFactura(Factura);
+        Message(Resultado);
     end;
 
 }

@@ -287,6 +287,20 @@ pageextension 80140 SalesInvoice extends "Sales Invoice"
                     cCartera.RegistrarDocCartera;
                 end;
             }
+            action("Reparar enlaces producción")
+            {
+                ApplicationArea = All;
+                Caption = 'Reparar enlaces producción interempresa';
+                Image = LinkAccount;
+                ToolTip = 'Revisa y repara los enlaces entre las líneas de producción de los proyectos relacionados con esta factura.';
+
+                trigger OnAction()
+                var
+                    Utilidades: Codeunit Utilitis;
+                begin
+                    Utilidades.RepararEnlacesProduccionFactura(Rec);
+                end;
+            }
         }
 
     }

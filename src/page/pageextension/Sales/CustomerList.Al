@@ -44,6 +44,14 @@ pageextension 80135 CustomerList extends "Customer List"
                 ApplicationArea = all;
             }
         }
+        addafter("Cod cadena")
+        {
+            field("Fecha ult movimiento"; Rec."Fecha ult movimiento")
+            {
+                ApplicationArea = All;
+                Editable = false;
+            }
+        }
     }
     actions
     {

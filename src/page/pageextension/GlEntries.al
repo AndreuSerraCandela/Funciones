@@ -111,6 +111,11 @@ pageextension 80133 GlEntries extends "General Ledger Entries"
             {
                 ApplicationArea = All;
             }
+            field("Tipo Cliente"; ProcedureNombre('TIPO'))
+            {
+                Caption = 'Tipo Cliente';
+                ApplicationArea = All;
+            }
         }
         modify("Source No.")
         {
@@ -863,6 +868,10 @@ pageextension 80133 GlEntries extends "General Ledger Entries"
                 if rBan.GET(Rec."Source No.") THEN EXIT(rBan."VAT Registration No.");
 
         end;
+        if Tipo = 'TIPO' then
+            if Rec."Source Type" = Rec."Source Type"::Customer then
+                if rCli.GET(Rec."Source No.") then
+                    exit(Format(rCli."Tipo Cliente"));
         if Tipo = 'ANU' then begin
             if r36.Get(r36."Document Type"::Order, ProContrato()) then exit(r36."Nombre Comercial");
         end;

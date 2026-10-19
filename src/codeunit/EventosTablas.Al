@@ -75,6 +75,11 @@ codeunit 50016 ControldeEventosTables
                 r271."Bal. Account No." := Rec."Bal. Account No.";
                 r271.MODIFY;
             END;
+            if Rec."Posting Date" <> xRec."Posting Date" then begin
+                Procesos.ActualizarFechaUltMovClienteTrasCambioOEliminacion(Rec);
+                if xRec."Source No." <> Rec."Source No." then
+                    Procesos.ActualizarFechaUltMovClienteTrasCambioOEliminacion(xRec);
+            end;
         END;
 
     END;
@@ -105,6 +110,7 @@ codeunit 50016 ControldeEventosTables
             if r271.GET(Rec."Entry No.") THEN BEGIN
                 r271.DELETE;
             END;
+            Procesos.ActualizarFechaUltMovClienteTrasCambioOEliminacion(Rec);
         END;
         //END;
     END;
@@ -570,6 +576,8 @@ codeunit 50016 ControldeEventosTables
                     SalesHeader."Due Date" := CalcDate(PaymentTerms."Due Date Calculation", SalesHeader."Document Date");
                     AdjustDueDate.SalesAdjustDueDate(
                       SalesHeader."Due Date", SalesHeader."Document Date", PaymentTerms.CalculateMaxDueDate(SalesHeader."Document Date"), SalesHeader."Bill-to Customer No.");
+                    if SalesHeader."Fecha Vencimiento" <> 0D then
+                        salesheader."Due Date" := SalesHeader."Fecha Vencimiento";
                 end;
                 IsHandled := false;
 
@@ -1460,7 +1468,6 @@ codeunit 50016 ControldeEventosTables
         JobSetup: Record "Jobs Setup";
         Lines: Record "Sales Line";
         Contratos: Record "Sales Header";
-        ContratoLineas: Record "Sales Line";
         rJob2: Record Job;
         EmpresasProcesadas: Record Job temporary;
     begin
@@ -1494,26 +1501,48 @@ codeunit 50016 ControldeEventosTables
                         Contratos.SetRange("Document Type", Contratos."Document Type"::Order);
                         Contratos.SetRange("Nº Proyecto", rJob2."No.");
                         if Contratos.FindFirst() then begin
-                            ContratoLineas.ChangeCompany(Lines."Empresa Compra");
-                            ContratoLineas.SetRange("Document Type", Contratos."Document Type");
-                            ContratoLineas.SetRange("Document No.", Contratos."No.");
-                            ContratoLineas.SetFilter(Type, '<>%1', ContratoLineas.Type::" ");
-                            if ContratoLineas.FindSet() then
-                                repeat
-                                    if ContratoLineas."Precio Tarifa" = 0 then
-                                        Error('La línea %1 del contrato %2 en la empresa %3 no tiene precio de venta.',
-                                            ContratoLineas."Line No.", Contratos."No.", Lines."Empresa Compra");
-                                    if (ContratoLineas."Dto. Tarifa" = 0) and (ContratoLineas."Line Discount %" = 0) then Begin
-                                        Error('La línea %1 del contrato %2 en la empresa %3 no tiene % descuento.',
-                                            ContratoLineas."Line No.", Contratos."No.", Lines."Empresa Compra");
-                                    end;
-                                until ContratoLineas.Next() = 0;
+                            ComprobarLineasContratoInterempresa(Rec, Contratos, Lines."Empresa Compra");
                             Contratos.Estado := Estado;
                             Contratos.Modify();
                         end;
                     end;
                 end;
             until Lines.Next() = 0;
+    end;
+
+    local procedure ComprobarLineasContratoInterempresa(var ContratoOrigen: Record "Sales Header"; var ContratoDestino: Record "Sales Header"; EmpresaDestino: Text[30])
+    var
+        LineaOrigen: Record "Sales Line";
+        LineaDestino: Record "Sales Line";
+    begin
+        // Solo se comprueban las líneas del contrato destino que provienen de una línea
+        // interempresa de este contrato. Las líneas de recursos locales del destino no
+        // tienen por qué llevar precio ni descuento de tarifa.
+        LineaOrigen.SetRange("Document Type", ContratoOrigen."Document Type");
+        LineaOrigen.SetRange("Document No.", ContratoOrigen."No.");
+        LineaOrigen.SetRange("Empresa Compra", EmpresaDestino);
+        LineaOrigen.SetFilter(Type, '<>%1', LineaOrigen.Type::" ");
+        LineaOrigen.SetFilter("No linea proyecto", '<>%1', 0);
+        if not LineaOrigen.FindSet() then
+            exit;
+
+        repeat
+            LineaDestino.Reset();
+            LineaDestino.ChangeCompany(EmpresaDestino);
+            LineaDestino.SetRange("Document Type", ContratoDestino."Document Type");
+            LineaDestino.SetRange("Document No.", ContratoDestino."No.");
+            LineaDestino.SetRange("No linea proyecto", LineaOrigen."No linea proyecto");
+            LineaDestino.SetFilter(Type, '<>%1', LineaDestino.Type::" ");
+            if LineaDestino.FindSet() then
+                repeat
+                    if LineaDestino."Precio Tarifa" = 0 then
+                        Error('La línea %1 del contrato %2 en la empresa %3 no tiene precio de venta.',
+                            LineaDestino."Line No.", ContratoDestino."No.", EmpresaDestino);
+                    if (LineaDestino."Dto. Tarifa" = 0) and (LineaDestino."Line Discount %" = 0) then
+                        Error('La línea %1 del contrato %2 en la empresa %3 no tiene % descuento.',
+                            LineaDestino."Line No.", ContratoDestino."No.", EmpresaDestino);
+                until LineaDestino.Next() = 0;
+        until LineaOrigen.Next() = 0;
     end;
 
     local procedure FechaRenovacion(NProyecto: Code[20]; var FechaComparacion: Date; FechaEstado: Date)
@@ -3065,41 +3094,41 @@ codeunit 50016 ControldeEventosTables
     end;
     #endregion Tabla481
     #region Tabla1003
-    [EventSubscriber(ObjectType::Table, Database::"Job Planning Line", 'OnAfterValidateEvent', 'Cartel', false, false)]
-    local procedure JobPlanningLine_OnAfterValidate_Cartel(var Rec: Record "Job Planning Line"; var xRec: Record "Job Planning Line")
-    var
-        Control: Codeunit "ControlProcesos";
-    begin
-        If Rec.Cartel then
-            Control.CrearLineaProduccion(Rec, 'Cartel', false, Rec);
-    end;
+    // [EventSubscriber(ObjectType::Table, Database::"Job Planning Line", 'OnAfterValidateEvent', 'Cartel', false, false)]
+    // local procedure JobPlanningLine_OnAfterValidate_Cartel(var Rec: Record "Job Planning Line"; var xRec: Record "Job Planning Line")
+    // var
+    //     Control: Codeunit "ControlProcesos";
+    // begin
+    //     If Rec.Cartel then
+    //         Control.CrearLineaProduccion(Rec, 'Cartel', false, Rec);
+    // end;
 
-    [EventSubscriber(ObjectType::Table, Database::"Job Planning Line", OnAfterValidateEvent, 'Lona', false, false)]
-    local procedure JobPlanningLine_OnAfterValidate_Lona(var Rec: Record "Job Planning Line"; var xRec: Record "Job Planning Line")
-    var
-        Control: Codeunit "ControlProcesos";
-    begin
-        If Rec.Lona then
-            Control.CrearLineaProduccion(Rec, 'Lona', false, Rec);
-    end;
-    //Vinilo
-    [EventSubscriber(ObjectType::Table, Database::"Job Planning Line", OnAfterValidateEvent, 'Vinilo', false, false)]
-    local procedure JobPlanningLine_OnAfterValidate_Vinilo(var Rec: Record "Job Planning Line"; var xRec: Record "Job Planning Line")
-    var
-        Control: Codeunit "ControlProcesos";
-    begin
-        If Rec.Vinilo then
-            Control.CrearLineaProduccion(Rec, 'Vinilo', false, Rec);
-    end;
-    //Otros 
-    [EventSubscriber(ObjectType::Table, Database::"Job Planning Line", OnAfterValidateEvent, 'Otros', false, false)]
-    local procedure JobPlanningLine_OnAfterValidate_Otros(var Rec: Record "Job Planning Line"; var xRec: Record "Job Planning Line")
-    var
-        Control: Codeunit "ControlProcesos";
-    begin
-        If Rec.Otros then
-            Control.CrearLineaProduccion(Rec, 'Otros', false, Rec);
-    end;
+    // [EventSubscriber(ObjectType::Table, Database::"Job Planning Line", OnAfterValidateEvent, 'Lona', false, false)]
+    // local procedure JobPlanningLine_OnAfterValidate_Lona(var Rec: Record "Job Planning Line"; var xRec: Record "Job Planning Line")
+    // var
+    //     Control: Codeunit "ControlProcesos";
+    // begin
+    //     If Rec.Lona then
+    //         Control.CrearLineaProduccion(Rec, 'Lona', false, Rec);
+    // end;
+    // //Vinilo
+    // [EventSubscriber(ObjectType::Table, Database::"Job Planning Line", OnAfterValidateEvent, 'Vinilo', false, false)]
+    // local procedure JobPlanningLine_OnAfterValidate_Vinilo(var Rec: Record "Job Planning Line"; var xRec: Record "Job Planning Line")
+    // var
+    //     Control: Codeunit "ControlProcesos";
+    // begin
+    //     If Rec.Vinilo then
+    //         Control.CrearLineaProduccion(Rec, 'Vinilo', false, Rec);
+    // end;
+    // //Otros 
+    // [EventSubscriber(ObjectType::Table, Database::"Job Planning Line", OnAfterValidateEvent, 'Otros', false, false)]
+    // local procedure JobPlanningLine_OnAfterValidate_Otros(var Rec: Record "Job Planning Line"; var xRec: Record "Job Planning Line")
+    // var
+    //     Control: Codeunit "ControlProcesos";
+    // begin
+    //     If Rec.Otros then
+    //         Control.CrearLineaProduccion(Rec, 'Otros', false, Rec);
+    // end;
 
     [EventSubscriber(ObjectType::Table, Database::"Job Planning Line", OnBeforeUpdateTotalCost, '', false, false)]
     local procedure OnBeforeUpdateTotalCost(var JobPlanningLine: Record "Job Planning Line"; AmountRoundingPrecisionFCY: Decimal; AmountRoundingPrecision: Decimal; var IsHandled: Boolean)
@@ -3108,97 +3137,97 @@ codeunit 50016 ControldeEventosTables
         JobPlanningLine.RecalcularCostesLineaProyecto();
     end;
 
-    [EventSubscriber(ObjectType::Table, Database::"Job Planning Line", OnAfterValidateEvent, 'Solo Producción', false, false)]
-    local procedure JobPlanningLine_OnAfterValidate_SoloProduccion(var Rec: Record "Job Planning Line"; var xRec: Record "Job Planning Line")
-    var
-        Prod: Record "Recursos de Producción";
-        Asis: Page "Wizard Producción";
-        L: Integer;
-        LL: Integer;
-        Linea: Record "Job Planning Line";
-        TR: Record "Tipo Recurso";
-        T: Code[20];
-        rLin: Record 1003 temporary;
-        Resource: Record Resource;
-        Crear: Boolean;
-        Control: Codeunit "ControlProcesos";
-    begin
-        Rec."Sin Producción" := false;
+    // [EventSubscriber(ObjectType::Table, Database::"Job Planning Line", OnAfterValidateEvent, 'Solo Producción', false, false)]
+    // local procedure JobPlanningLine_OnAfterValidate_SoloProduccion(var Rec: Record "Job Planning Line"; var xRec: Record "Job Planning Line")
+    // var
+    //     Prod: Record "Recursos de Producción";
+    //     Asis: Page "Wizard Producción";
+    //     L: Integer;
+    //     LL: Integer;
+    //     Linea: Record "Job Planning Line";
+    //     TR: Record "Tipo Recurso";
+    //     T: Code[20];
+    //     rLin: Record 1003 temporary;
+    //     Resource: Record Resource;
+    //     Crear: Boolean;
+    //     Control: Codeunit "ControlProcesos";
+    // begin
+    //     Rec."Sin Producción" := false;
 
-        if Rec."Solo Producción" then begin
-            If Not Resource.Get(Rec."No.") Then Resource.Init;
-            If not Resource."Producción" then Begin
-                Crear := true;
-                Linea.SetRange("Job No.", Rec."No.");
-                T := '10';
-                Linea.SetRange("Job Task No.", T);
-                if Linea.FindLast() Then begin
-                    LL := Rec."Line No.";
-                    L := Linea."Line No.";
-                    T := Linea."Job Task No.";
-                end else
-                    Rec.Init();
-            end;
-            Asis.Carga(Rec."Job No.", Rec."No.");
-            Asis.RunModal();
-            Asis.GetRecord(Prod);
-            If Crear then begin
-                Linea.Init();
-                Linea."Job No." := Rec."Job No.";
-                Linea."Job Task No." := T;
-                if Prod.Incluida then
-                    Linea."Crear pedidos" := Linea."Crear pedidos"::"De Compra"
-                else
-                    Linea."Crear pedidos" := Linea."Crear pedidos"::"De Compra Y De Venta";
-                Linea."Line No." := l + 10000;
-                Linea."Type" := Linea."Type"::Resource;
-                Linea.Validate("No.", Prod."Recurso No.");
-                Linea.Validate(Quantity, 1);
-                if Prod.Incluida then Linea."Origin Line No." := LL;
-                if Prod.Incluida = false then begin
-                    Linea.Validate("Unit Price", Prod.Venta);
-                    Linea.Validate("% Dto. Venta", Prod."Descuento Venta");
-                end;
-                Linea.Validate("Unit Cost", Prod.Compra);
-                Linea.Validate("% Dto. Compra", Prod."Descuento Compra");
-                TR.Get(Prod."Tipo de Soporte");
-                Linea.Description := Prod.Descripcion;
-                Linea.Validate("Shortcut Dimension 3 Code", TR."Cód. Principal");
-                Linea.Insert();
-                Commit();
-                Asis.Lineas(rlin);
-                if rLin.Count = 0 then
-                    Control.ProduccionNueva(Rec, Prod.Empresa, prod."Nº Proyecto")
-                else
-                    Control.ProduccionNuevaxLinea(Rec, Prod.Empresa, rLin);
-            end else begin
-                if Prod.Incluida then
-                    Rec."Crear pedidos" := Rec."Crear pedidos"::"De Compra"
-                else
-                    Rec."Crear pedidos" := Rec."Crear pedidos"::"De Compra Y De Venta";
-                Rec."Type" := Linea."Type"::Resource;
-                Rec.Validate("No.", Prod."Recurso No.");
-                Rec.Validate(Quantity, 1);
-                if Prod.Incluida then Rec."Origin Line No." := LL;
-                if Prod.Incluida = false then begin
-                    Rec.Validate("Unit Price", Prod.Venta);
-                    Rec.Validate("% Dto. Venta", Prod."Descuento Venta");
-                end;
-                Rec.Validate("Unit Cost", Prod.Compra);
-                Rec.Validate("% Dto. Compra", Prod."Descuento Compra");
-                TR.Get(Prod."Tipo de Soporte");
-                Rec.Description := Prod.Descripcion;
-                Rec.Validate("Shortcut Dimension 3 Code", TR."Cód. Principal");
-                Rec.Modify();
-                Commit();
-                Asis.Lineas(rlin);
-                if rLin.Count = 0 then
-                    Control.ProduccionNueva(Rec, Prod.Empresa, prod."Nº Proyecto")
-                else
-                    Control.ProduccionNuevaxLinea(Rec, Prod.Empresa, rLin);
-            end;
-        end;
-    end;
+    //     if Rec."Solo Producción" then begin
+    //         If Not Resource.Get(Rec."No.") Then Resource.Init;
+    //         If not Resource."Producción" then Begin
+    //             Crear := true;
+    //             Linea.SetRange("Job No.", Rec."No.");
+    //             T := '10';
+    //             Linea.SetRange("Job Task No.", T);
+    //             if Linea.FindLast() Then begin
+    //                 LL := Rec."Line No.";
+    //                 L := Linea."Line No.";
+    //                 T := Linea."Job Task No.";
+    //             end else
+    //                 Rec.Init();
+    //         end;
+    //         Asis.Carga(Rec."Job No.", Rec."No.");
+    //         Asis.RunModal();
+    //         Asis.GetRecord(Prod);
+    //         If Crear then begin
+    //             Linea.Init();
+    //             Linea."Job No." := Rec."Job No.";
+    //             Linea."Job Task No." := T;
+    //             if Prod.Incluida then
+    //                 Linea."Crear pedidos" := Linea."Crear pedidos"::"De Compra"
+    //             else
+    //                 Linea."Crear pedidos" := Linea."Crear pedidos"::"De Compra Y De Venta";
+    //             Linea."Line No." := l + 10000;
+    //             Linea."Type" := Linea."Type"::Resource;
+    //             Linea.Validate("No.", Prod."Recurso No.");
+    //             Linea.Validate(Quantity, 1);
+    //             if Prod.Incluida then Linea."Origin Line No." := LL;
+    //             if Prod.Incluida = false then begin
+    //                 Linea.Validate("Unit Price", Prod.Venta);
+    //                 Linea.Validate("% Dto. Venta", Prod."Descuento Venta");
+    //             end;
+    //             Linea.Validate("Unit Cost", Prod.Compra);
+    //             Linea.Validate("% Dto. Compra", Prod."Descuento Compra");
+    //             TR.Get(Prod."Tipo de Soporte");
+    //             Linea.Description := Prod.Descripcion;
+    //             Linea.Validate("Shortcut Dimension 3 Code", TR."Cód. Principal");
+    //             Linea.Insert();
+    //             Commit();
+    //             Asis.Lineas(rlin);
+    //             if rLin.Count = 0 then
+    //                 Control.ProduccionNueva(Rec, Prod.Empresa, prod."Nº Proyecto")
+    //             else
+    //                 Control.ProduccionNuevaxLinea(Rec, Prod.Empresa, rLin);
+    //         end else begin
+    //             if Prod.Incluida then
+    //                 Rec."Crear pedidos" := Rec."Crear pedidos"::"De Compra"
+    //             else
+    //                 Rec."Crear pedidos" := Rec."Crear pedidos"::"De Compra Y De Venta";
+    //             Rec."Type" := Linea."Type"::Resource;
+    //             Rec.Validate("No.", Prod."Recurso No.");
+    //             Rec.Validate(Quantity, 1);
+    //             if Prod.Incluida then Rec."Origin Line No." := LL;
+    //             if Prod.Incluida = false then begin
+    //                 Rec.Validate("Unit Price", Prod.Venta);
+    //                 Rec.Validate("% Dto. Venta", Prod."Descuento Venta");
+    //             end;
+    //             Rec.Validate("Unit Cost", Prod.Compra);
+    //             Rec.Validate("% Dto. Compra", Prod."Descuento Compra");
+    //             TR.Get(Prod."Tipo de Soporte");
+    //             Rec.Description := Prod.Descripcion;
+    //             Rec.Validate("Shortcut Dimension 3 Code", TR."Cód. Principal");
+    //             Rec.Modify();
+    //             Commit();
+    //             Asis.Lineas(rlin);
+    //             if rLin.Count = 0 then
+    //                 Control.ProduccionNueva(Rec, Prod.Empresa, prod."Nº Proyecto")
+    //             else
+    //                 Control.ProduccionNuevaxLinea(Rec, Prod.Empresa, rLin);
+    //         end;
+    //     end;
+    // end;
 
     [EventSubscriber(ObjectType::Table, Database::"Job Planning Line", OnAfterInsertEvent, '', false, false)]
     local procedure JobPlanningLine_OnAfterInsert(var Rec: Record "Job Planning Line"; RunTrigger: Boolean)

@@ -70,7 +70,7 @@ Report 50056 "Lista Fijaciones OPIs Semanal"
                 column(NProyecto; "Nº Proyecto") { }
                 column(NombreComercial; "Nombre Comercial") { }
                 column(RetirarCampana; false) { }
-                column(Observaciones; Observaciones) { }
+                column(Observaciones; TextoColumnaDescripcion) { }
                 column(GuardarOTirar; 'TIRAR') { }
                 column(DebugOrdenCount; DebugOrdenCount) { }
                 column(DebugOrdenMsg; 'Planificaciones procesadas') { }
@@ -78,6 +78,9 @@ Report 50056 "Lista Fijaciones OPIs Semanal"
                 trigger OnAfterGetRecord()
                 begin
                     DebugOrdenCount += 1;
+                    TextoColumnaDescripcion := Observaciones;
+                    if TextoColumnaDescripcion = '' then
+                        TextoColumnaDescripcion := Nombre;
                 end;
 
                 trigger OnPreDataItem()
@@ -233,5 +236,6 @@ Report 50056 "Lista Fijaciones OPIs Semanal"
         DebugCabCount: Integer;
         DebugCampanasCount: Integer;
         DebugOrdenCount: Integer;
+        TextoColumnaDescripcion: Text[250];
         TipoSoporte: Option Opis,Vallas,"Vallas Peantones",Indicadores;
 }

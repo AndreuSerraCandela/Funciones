@@ -1,9 +1,14 @@
 param(
     [Parameter(Mandatory = $true)]
-    [string]$WorkspaceFolder
+    [string]$WorkspaceFolder,
+    [switch]$Urgent
 )
 
 $destFolder = 'C:\apps\Malla'
+if ($Urgent) {
+    $destFolder = Join-Path $destFolder '_urgent'
+    Write-Warning 'Copia URGENTE: publish inmediato en BC. No usar -Urgent salvo peticion explicita del usuario.'
+}
 $appJsonPath = Join-Path $WorkspaceFolder 'app.json'
 $appJson = Get-Content $appJsonPath -Raw | ConvertFrom-Json
 $appFileName = "$($appJson.publisher)_$($appJson.name)_$($appJson.version).app"

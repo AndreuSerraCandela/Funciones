@@ -62,6 +62,7 @@ Codeunit 50014 ContabAlb
         glElmismo: Label ' el mismo';
         glErrorDesglose: Label 'Se ha producido un error al desglosar la producción. Contacte con informática';
         glDimensionEnBlanco: Label 'Dimensión %1 en blanco en el recurso nº %2';
+        glDimensionEnBlancoProduccion: Label 'Dimensión %1 en blanco en el recurso de producción %2. Suele indicar que no se repartió la línea sobre reservas: revise Producciones relacionadas y las reservas del soporte destino en el proyecto.';
         glPrimeraLinea: Label 'Es la primera línea, no hay línea anterior, no se puede tomar como base ninguna línea';
         glEnelProyecto: Label ' en el proyecto %4';
         glEquivalencia: Label 'No hay equivalencia entre la empresa %1 y la empresa %2 para el grupo %3';
@@ -749,7 +750,7 @@ Codeunit 50014 ContabAlb
             if UsarDesgloseReservasSimple() then
                 DesgloseSimple.DesglosarVenta(
                     lSalesInvoiceLineTMP, lSalesInvoiceLineTMPt2,
-                    CompanyName, "Nº Proyecto", pSalesHeader."Currency Code", pSalesHeader."Nº Proyecto")
+                    CompanyName, "Nº Proyecto", pSalesHeader."Currency Code", pSalesHeader."Nº Proyecto", pSalesHeader."No.")
             else begin
                 //Recorro la tabla de lineas de factura para buscar si tiene recursos agrupadod
                 lSalesInvoiceLineTMP.SETRANGE(lSalesInvoiceLineTMP."Document No.", "Posting No.");
@@ -1586,7 +1587,7 @@ Codeunit 50014 ContabAlb
             if UsarDesgloseReservasSimple() then
                 DesgloseSimple.DesglosarVenta(
                     lSalesInvLineTMP, lSalesInvLineTMPt2,
-                    CompanyName, "Nº Proyecto", pSalesHeader."Currency Code", pSalesHeader."Nº Proyecto")
+                    CompanyName, "Nº Proyecto", pSalesHeader."Currency Code", pSalesHeader."Nº Proyecto", pSalesHeader."No.")
             else begin
                 //Recorro la tabla de liLineas de factura para buscar si tiene recursos agrupadod
                 lSalesInvLineTMP.SETRANGE(lSalesInvLineTMP."Document No.", 'w' + "No.");
@@ -8565,15 +8566,29 @@ Codeunit 50014 ContabAlb
     begin
         gGenLedgerSetup.Get();
 
-        if pCSctArray[1] = '' THEN ERROR(glDimensionEnBlanco, gGenLedgerSetup."Global Dimension 1 Code", piNo);
-        if pCSctArray[2] = '' THEN ERROR(glDimensionEnBlanco, gGenLedgerSetup."Global Dimension 2 Code", piNo);
-        if pCSctArray[3] = '' THEN ERROR(glDimensionEnBlanco, gGenLedgerSetup."ShortCut Dimension 3 Code", piNo);
-        if pCSctArray[4] = '' THEN ERROR(glDimensionEnBlanco, gGenLedgerSetup."ShortCut Dimension 4 Code", piNo);
-        if pCSctArray[5] = '' THEN ERROR(glDimensionEnBlanco, gGenLedgerSetup."ShortCut Dimension 5 Code", piNo);
+        if pCSctArray[1] = '' THEN
+            ErrorDimensionEnBlanco(gGenLedgerSetup."Global Dimension 1 Code", piNo);
+        if pCSctArray[2] = '' THEN
+            ErrorDimensionEnBlanco(gGenLedgerSetup."Global Dimension 2 Code", piNo);
+        if pCSctArray[3] = '' THEN
+            ErrorDimensionEnBlanco(gGenLedgerSetup."ShortCut Dimension 3 Code", piNo);
+        if pCSctArray[4] = '' THEN
+            ErrorDimensionEnBlanco(gGenLedgerSetup."ShortCut Dimension 4 Code", piNo);
+        if pCSctArray[5] = '' THEN
+            ErrorDimensionEnBlanco(gGenLedgerSetup."ShortCut Dimension 5 Code", piNo);
 
         exit(
         lcControldeProcesos.GetDefaultDimID2(
             pCSctArray[1], pCSctArray[2], pCSctArray[3], pCSctArray[4], pCSctArray[5], CompanyName));
+    end;
+
+    local procedure ErrorDimensionEnBlanco(NombreDimension: Text[30]; RecursoNo: Code[20])
+    var
+        Resource: Record Resource;
+    begin
+        if Resource.Get(RecursoNo) and Resource.Producción then
+            Error(glDimensionEnBlancoProduccion, NombreDimension, RecursoNo);
+        Error(glDimensionEnBlanco, NombreDimension, RecursoNo);
     end;
 
     Procedure Produccion(Var pSalesInvoiceLineTMp: Record "Sales Invoice Line" temporary;

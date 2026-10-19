@@ -34,7 +34,8 @@ codeunit 50019 ControlProcesos
     tabledata "Payment Order" = rimd,
     tabledata "Return Shipment Header" = rimd,
     tabledata "Return Shipment Line" = rimd,
-    tabledata "Detailed Vendor Ledg. Entry" = rimd;
+    tabledata "Detailed Vendor Ledg. Entry" = rimd,
+    tabledata Customer = m;
     TableNo = "G/L Entry";
     trigger OnRun()
     Begin
@@ -2777,167 +2778,167 @@ VAR TempVATAmountLineRemainder: Record "VAT Amount Line" temporary);
             EXIT(TRUE);
         END;
     END;
-    //Lineas de produccion
-    procedure CrearLineaProduccion(var Rec: Record "Job Planning Line"; Material: Text[30]; Agrupando: Boolean; Var LineasAgrupar: Record "Job Planning Line")
-    var
-        Prod: Record "Recursos de Producción";
-        ResourceProd: Record Resource;
-        ResourceOtra: Record Resource;
-        ResourceOtra2: Record Resource;
-        ProdTemp: Record "Recursos de Producción" temporary;
-        L: Integer;
-        LL: Integer;
-        Linea: Record "Job Planning Line";
-        TR: Record "Tipo Recurso";
-        T: Code[20];
-        rDet: Record 1003;
-        rLin: Record 1003 temporary;
-        Resource: Record Resource;
-        LineaTmp: Record "Job Planning Line" temporary;
-        Crear: Boolean;
-        RecId: RecordId;
-    begin
-        If ResourceOtra2.Get(Rec."No.") Then begin
-            If ResourceOtra2."Empresa Origen" <> '' Then begin
-                ResourceOtra2.ChangeCompany(ResourceOtra2."Empresa Origen");
-                ResourceOtra2.Get(ResourceOtra2."Nº En Empresa origen");
-            end;
-        end;
-        Linea.SetRange("Job No.", Rec."Job No.");
-        Linea.SetRange("Es Produccion", true);
-        Case Material of
-            'Cartel':
-                Linea.SetRange(Cartel, true);
-            'Lona':
-                Linea.SetRange(Lona, true);
-            'Vinilo':
-                Linea.SetRange(Vinilo, true);
-            'Otros':
-                Linea.SetRange(Otros, true);
-        end;
-        If Not Rec.Insert(true) then
-            Rec.Modify(true);
-        Crear := true;
-        If (Linea.Findfirst) Then
-            Repeat
-                If ResourceOtra.Get(Linea."No.") Then begin
-                    If ResourceOtra."Empresa Origen" <> '' Then ResourceOtra.ChangeCompany(ResourceOtra."Empresa Origen");
-                    ResourceOtra.Get(ResourceOtra."Nº En Empresa origen");
-                end;
-                If ResourceOtra2."Tipo Recurso" = ResourceOtra."Tipo Recurso" Then
-                    Crear := Confirm('Ya existe una linea de producción para este material, ¿Desea crear otra?');
-            until Linea.Next() = 0;
-        Rec.Get(Rec."Job No.", Rec."Job Task No.", Rec."Line No.");
-        Commit();
-        If Crear Then Begin
-            Resource.Get(Rec."No.");
-            if Resource."Empresa Origen" <> '' Then Prod.ChangeCompany(Resource."Empresa Origen");
-            Prod.SetRange("Tipo de Soporte", Resource."Tipo Recurso");
-            Prod.SetRange(Material, Material);
-            if Prod.FindFirst() Then begin
-                ProdTemp := Prod;
-                ProdTemp."Recurso No." := Prod."Recurso No.";
-                ProdTemp.Compra := Prod.Compra;
-                ProdTemp.Venta := Prod.Venta;
-                ProdTemp."Descuento Compra" := Prod."Descuento Compra";
-                ProdTemp."Descuento Venta" := Prod."Descuento Venta";
-                ProdTemp."Precio Unitario" := Prod."Precio Unitario";
-                ProdTemp."Empresa Origen" := Resource."Empresa Origen";
-                ProdTemp.Insert();
-                Commit();
-                Page.RunModal(0, ProdTemp);
-            end else // si no encuentra el material, da error
-                ERROR('No se ha encontrado el material para este tipo de soporte');
-            Linea.SetRange("Job No.", Rec."Job No.");
-            Linea.SetRange(Cartel);
-            Linea.SetRange("Es Produccion");
-            Linea.SetRange(Lona);
-            Linea.SetRange(Vinilo);
-            Linea.SetRange(Otros);
-            T := '10';
-            if Linea.FindLast() Then begin
-                LL := Rec."Line No.";
-                L := Linea."Line No.";
-                T := Linea."Job Task No.";
-            end;
+    // //Lineas de produccion
+    // procedure CrearLineaProduccion(var Rec: Record "Job Planning Line"; Material: Text[30]; Agrupando: Boolean; Var LineasAgrupar: Record "Job Planning Line")
+    // var
+    //     Prod: Record "Recursos de Producción";
+    //     ResourceProd: Record Resource;
+    //     ResourceOtra: Record Resource;
+    //     ResourceOtra2: Record Resource;
+    //     ProdTemp: Record "Recursos de Producción" temporary;
+    //     L: Integer;
+    //     LL: Integer;
+    //     Linea: Record "Job Planning Line";
+    //     TR: Record "Tipo Recurso";
+    //     T: Code[20];
+    //     rDet: Record 1003;
+    //     rLin: Record 1003 temporary;
+    //     Resource: Record Resource;
+    //     LineaTmp: Record "Job Planning Line" temporary;
+    //     Crear: Boolean;
+    //     RecId: RecordId;
+    // begin
+    //     If ResourceOtra2.Get(Rec."No.") Then begin
+    //         If ResourceOtra2."Empresa Origen" <> '' Then begin
+    //             ResourceOtra2.ChangeCompany(ResourceOtra2."Empresa Origen");
+    //             ResourceOtra2.Get(ResourceOtra2."Nº En Empresa origen");
+    //         end;
+    //     end;
+    //     Linea.SetRange("Job No.", Rec."Job No.");
+    //     Linea.SetRange("Es Produccion", true);
+    //     Case Material of
+    //         'Cartel':
+    //             Linea.SetRange(Cartel, true);
+    //         'Lona':
+    //             Linea.SetRange(Lona, true);
+    //         'Vinilo':
+    //             Linea.SetRange(Vinilo, true);
+    //         'Otros':
+    //             Linea.SetRange(Otros, true);
+    //     end;
+    //     If Not Rec.Insert(true) then
+    //         Rec.Modify(true);
+    //     Crear := true;
+    //     If (Linea.Findfirst) Then
+    //         Repeat
+    //             If ResourceOtra.Get(Linea."No.") Then begin
+    //                 If ResourceOtra."Empresa Origen" <> '' Then ResourceOtra.ChangeCompany(ResourceOtra."Empresa Origen");
+    //                 ResourceOtra.Get(ResourceOtra."Nº En Empresa origen");
+    //             end;
+    //             If ResourceOtra2."Tipo Recurso" = ResourceOtra."Tipo Recurso" Then
+    //                 Crear := Confirm('Ya existe una linea de producción para este material, ¿Desea crear otra?');
+    //         until Linea.Next() = 0;
+    //     Rec.Get(Rec."Job No.", Rec."Job Task No.", Rec."Line No.");
+    //     Commit();
+    //     If Crear Then Begin
+    //         Resource.Get(Rec."No.");
+    //         if Resource."Empresa Origen" <> '' Then Prod.ChangeCompany(Resource."Empresa Origen");
+    //         Prod.SetRange("Tipo de Soporte", Resource."Tipo Recurso");
+    //         Prod.SetRange(Material, Material);
+    //         if Prod.FindFirst() Then begin
+    //             ProdTemp := Prod;
+    //             ProdTemp."Recurso No." := Prod."Recurso No.";
+    //             ProdTemp.Compra := Prod.Compra;
+    //             ProdTemp.Venta := Prod.Venta;
+    //             ProdTemp."Descuento Compra" := Prod."Descuento Compra";
+    //             ProdTemp."Descuento Venta" := Prod."Descuento Venta";
+    //             ProdTemp."Precio Unitario" := Prod."Precio Unitario";
+    //             ProdTemp."Empresa Origen" := Resource."Empresa Origen";
+    //             ProdTemp.Insert();
+    //             Commit();
+    //             Page.RunModal(0, ProdTemp);
+    //         end else // si no encuentra el material, da error
+    //             ERROR('No se ha encontrado el material para este tipo de soporte');
+    //         Linea.SetRange("Job No.", Rec."Job No.");
+    //         Linea.SetRange(Cartel);
+    //         Linea.SetRange("Es Produccion");
+    //         Linea.SetRange(Lona);
+    //         Linea.SetRange(Vinilo);
+    //         Linea.SetRange(Otros);
+    //         T := '10';
+    //         if Linea.FindLast() Then begin
+    //             LL := Rec."Line No.";
+    //             L := Linea."Line No.";
+    //             T := Linea."Job Task No.";
+    //         end;
 
-            Linea.Init();
-            Linea."Es Produccion" := true;
-            Linea.Cartel := Material = 'Cartel';
-            Linea.Lona := Material = 'Lona';
-            Linea.Vinilo := Material = 'Vinilo';
-            Linea.Otros := Material = 'Otros';
-            Linea."Job No." := Rec."Job No.";
-            Linea."Job Task No." := T;
-            if Prod.Incluida then
-                Linea."Crear pedidos" := Linea."Crear pedidos"::"De Compra"
-            else
-                Linea."Crear pedidos" := Linea."Crear pedidos"::"De Compra Y De Venta";
-            Linea."Line No." := l + 10000;
-            Linea."Type" := Linea."Type"::Resource;
-            If ProdTemp."Empresa Origen" <> '' Then begin
-                ResourceProd.SetRange("Empresa Origen", ProdTemp."Empresa Origen");
-                ResourceProd.SetRange("Nº En Empresa origen", ProdTemp."Recurso No.");
-                ResourceProd.FindFirst();
-                Linea.Validate("No.", ResourceProd."No.");
-            end else
-                Linea.Validate("No.", Prodtemp."Recurso No.");
-            Linea.Validate(Quantity, 1);
-            if Prod.Incluida then Linea."Origin Line No." := LL;
-            if Prod.Incluida = false then begin
-                Linea.Validate("Unit Price", Prodtemp.Venta);
-                Linea.Validate("% Dto. Venta", Prodtemp."Descuento Venta");
-            end;
-            Linea.Validate("Unit Cost", Prodtemp.Compra);
-            Linea.Validate("% Dto. Compra", Prodtemp."Descuento Compra");
-            If ProdTemp."Empresa Origen" <> '' Then TR.ChangeCompany(ProdTemp."Empresa Origen");
-            TR.Get(Prod."Tipo de Soporte");
-            If Prod.Descripcion <> '' Then
-                Linea.Description := Prod.Descripcion;
-            Linea.Validate("Shortcut Dimension 3 Code", TR."Cód. Principal");
-            Linea.Insert();
-            If Agrupando Then begin
-                if LineasAgrupar.FindFirst() then
-                    repeat
-                        LineaTmp := LineasAgrupar;
-                        LineaTmp.LineaProduccion := RecId;
-                        LineaTmp.Insert();
-                    until LineasAgrupar.Next() = 0;
-            end else begin
-                LineaTmp := Rec;
-                LineaTmp.Insert();
-            end;
-            Commit();
-            ProduccionNuevaxLinea(Rec, Prod.Empresa, LineaTmp);
-            Rec.Get(Rec."Job No.", Rec."Job Task No.", Rec."Line No.");
-            Rec.LineaProduccion := Linea.RecordId;
-            Rec.Modify();
-        End else begin
-            RecId := Linea.RecordId;
-            If Agrupando Then begin
-                if LineasAgrupar.FindFirst() then
-                    repeat
-                        LineaTmp := LineasAgrupar;
-                        LineaTmp.LineaProduccion := RecId;
-                        LineaTmp.Insert();
-                    until LineasAgrupar.Next() = 0;
-            end else
-                If Linea.FindSet() Then
-                    repeat
-                        LineaTmp := Linea;
-                        If LineaTmp.Insert() then;
-                    until Linea.Next() = 0;
-            LineaTmp := Rec;
-            If LineaTmp.Insert() Then;
-            Linea.Reset;
-            Linea.get(RecId);
-            ProduccionNuevaxLinea(Rec, Prod.Empresa, LineaTmp);
-            Rec.Get(Rec."Job No.", Rec."Job Task No.", Rec."Line No.");
-            Rec.LineaProduccion := Linea.RecordId;
-            Rec.Modify();
-        end;
+    //         Linea.Init();
+    //         Linea."Es Produccion" := true;
+    //         Linea.Cartel := Material = 'Cartel';
+    //         Linea.Lona := Material = 'Lona';
+    //         Linea.Vinilo := Material = 'Vinilo';
+    //         Linea.Otros := Material = 'Otros';
+    //         Linea."Job No." := Rec."Job No.";
+    //         Linea."Job Task No." := T;
+    //         if Prod.Incluida then
+    //             Linea."Crear pedidos" := Linea."Crear pedidos"::"De Compra"
+    //         else
+    //             Linea."Crear pedidos" := Linea."Crear pedidos"::"De Compra Y De Venta";
+    //         Linea."Line No." := l + 10000;
+    //         Linea."Type" := Linea."Type"::Resource;
+    //         If ProdTemp."Empresa Origen" <> '' Then begin
+    //             ResourceProd.SetRange("Empresa Origen", ProdTemp."Empresa Origen");
+    //             ResourceProd.SetRange("Nº En Empresa origen", ProdTemp."Recurso No.");
+    //             ResourceProd.FindFirst();
+    //             Linea.Validate("No.", ResourceProd."No.");
+    //         end else
+    //             Linea.Validate("No.", Prodtemp."Recurso No.");
+    //         Linea.Validate(Quantity, 1);
+    //         if Prod.Incluida then Linea."Origin Line No." := LL;
+    //         if Prod.Incluida = false then begin
+    //             Linea.Validate("Unit Price", Prodtemp.Venta);
+    //             Linea.Validate("% Dto. Venta", Prodtemp."Descuento Venta");
+    //         end;
+    //         Linea.Validate("Unit Cost", Prodtemp.Compra);
+    //         Linea.Validate("% Dto. Compra", Prodtemp."Descuento Compra");
+    //         If ProdTemp."Empresa Origen" <> '' Then TR.ChangeCompany(ProdTemp."Empresa Origen");
+    //         TR.Get(Prod."Tipo de Soporte");
+    //         If Prod.Descripcion <> '' Then
+    //             Linea.Description := Prod.Descripcion;
+    //         Linea.Validate("Shortcut Dimension 3 Code", TR."Cód. Principal");
+    //         Linea.Insert();
+    //         If Agrupando Then begin
+    //             if LineasAgrupar.FindFirst() then
+    //                 repeat
+    //                     LineaTmp := LineasAgrupar;
+    //                     LineaTmp.LineaProduccion := RecId;
+    //                     LineaTmp.Insert();
+    //                 until LineasAgrupar.Next() = 0;
+    //         end else begin
+    //             LineaTmp := Rec;
+    //             LineaTmp.Insert();
+    //         end;
+    //         Commit();
+    //         ProduccionNuevaxLinea(Rec, Prod.Empresa, LineaTmp);
+    //         Rec.Get(Rec."Job No.", Rec."Job Task No.", Rec."Line No.");
+    //         Rec.LineaProduccion := Linea.RecordId;
+    //         Rec.Modify();
+    //     End else begin
+    //         RecId := Linea.RecordId;
+    //         If Agrupando Then begin
+    //             if LineasAgrupar.FindFirst() then
+    //                 repeat
+    //                     LineaTmp := LineasAgrupar;
+    //                     LineaTmp.LineaProduccion := RecId;
+    //                     LineaTmp.Insert();
+    //                 until LineasAgrupar.Next() = 0;
+    //         end else
+    //             If Linea.FindSet() Then
+    //                 repeat
+    //                     LineaTmp := Linea;
+    //                     If LineaTmp.Insert() then;
+    //                 until Linea.Next() = 0;
+    //         LineaTmp := Rec;
+    //         If LineaTmp.Insert() Then;
+    //         Linea.Reset;
+    //         Linea.get(RecId);
+    //         ProduccionNuevaxLinea(Rec, Prod.Empresa, LineaTmp);
+    //         Rec.Get(Rec."Job No.", Rec."Job Task No.", Rec."Line No.");
+    //         Rec.LineaProduccion := Linea.RecordId;
+    //         Rec.Modify();
+    //     end;
 
-    end;
+    // end;
     //Produccion
     PROCEDURE Mirar_Estado(var Rec: Record "Job Planning Line");
     var
@@ -2952,8 +2953,8 @@ VAR TempVATAmountLineRemainder: Record "VAT Amount Line" temporary);
                 Res.TESTFIELD(Blocked, FALSE);
             If Not Tipo.GET(Res."Tipo Recurso") THEN
                 Tipo.Init();
-            If Not ((Res."Recurso Agrupado") Or (Tipo."Crea Reservas")) THEN
-                Rec."Sin Producción" := TRUE;
+            // If Not ((Res."Recurso Agrupado") Or (Tipo."Crea Reservas")) THEN
+            //   Rec."Sin Producción" := TRUE;
             if Rec."Recurso Agrupado" then exit;
             if Res."Producción" then exit;
             if Not Tipo."Crea Reservas" then exit;
@@ -4345,6 +4346,113 @@ VAR TempVATAmountLineRemainder: Record "VAT Amount Line" temporary);
         Relacion.DeleteAll(false);
     end;
 
+    /// <summary>
+    /// Repara los campos que enlazan las líneas de producción interempresa del proyecto
+    /// asociado a una factura. Solo modifica correspondencias inequívocas.
+    /// </summary>
+    procedure RepararEnlacesProduccionFactura(Factura: Record "Sales Header"): Text
+    var
+        LineaOrigen: Record "Job Planning Line";
+        RecursoOrigen: Record Resource;
+        ProyectoDestino: Record Job;
+        LineaDestino: Record "Job Planning Line";
+        Revisadas: Integer;
+        Corregidas: Integer;
+        Correctas: Integer;
+        Conflictos: Integer;
+        DetalleConflictos: Text;
+    begin
+        Factura.TestField("Nº Proyecto");
+
+        LineaOrigen.SetRange("Job No.", Factura."Nº Proyecto");
+        LineaOrigen.SetRange(Type, LineaOrigen.Type::Resource);
+        if LineaOrigen.FindSet() then
+            repeat
+                if RecursoOrigen.Get(LineaOrigen."No.") and
+                   RecursoOrigen.Producción and
+                   (RecursoOrigen."Empresa Origen" <> '') and
+                   (RecursoOrigen."Empresa Origen" <> CompanyName) and
+                   (RecursoOrigen."Nº En Empresa origen" <> '')
+                then begin
+                    Revisadas += 1;
+                    ProyectoDestino.Reset();
+                    ProyectoDestino.ChangeCompany(RecursoOrigen."Empresa Origen");
+                    ProyectoDestino.SetRange("Proyecto en empresa Origen", LineaOrigen."Job No.");
+                    ProyectoDestino.SetRange("Empresa Origen", CompanyName);
+
+                    if ProyectoDestino.Count() <> 1 then begin
+                        Conflictos += 1;
+                        DetalleConflictos += StrSubstNo(
+                            '\Línea %1, recurso %2: no existe un único proyecto relacionado en %3.',
+                            LineaOrigen."Line No.", LineaOrigen."No.",
+                            RecursoOrigen."Empresa Origen");
+                    end else begin
+                        ProyectoDestino.FindFirst();
+                        if not BuscarLineaProduccionDestinoReparable(
+                            LineaOrigen, RecursoOrigen, RecursoOrigen."Empresa Origen",
+                            ProyectoDestino."No.", LineaDestino)
+                        then begin
+                            Conflictos += 1;
+                            DetalleConflictos += StrSubstNo(
+                                '\Línea %1, recurso %2: no existe una única línea candidata en el proyecto %3 de %4.',
+                                LineaOrigen."Line No.", LineaOrigen."No.", ProyectoDestino."No.",
+                                RecursoOrigen."Empresa Origen");
+                        end else
+                            if (LineaDestino."Linea en Empresa Origen" = LineaOrigen."Line No.") and
+                               (LineaDestino."Recurso en Empresa Origen" = LineaOrigen."No.")
+                            then
+                                Correctas += 1
+                            else begin
+                                LineaDestino."Linea en Empresa Origen" := LineaOrigen."Line No.";
+                                LineaDestino."Recurso en Empresa Origen" := LineaOrigen."No.";
+                                LineaDestino.Modify(false);
+                                Corregidas += 1;
+                            end;
+                    end;
+                end;
+            until LineaOrigen.Next() = 0;
+
+        if Revisadas = 0 then
+            exit(StrSubstNo(
+                'El proyecto %1 no contiene líneas de producción de otras empresas.',
+                Factura."Nº Proyecto"));
+
+        exit(
+            StrSubstNo(
+                'Proyecto %1. Líneas revisadas: %2. Enlaces corregidos: %3. Enlaces ya correctos: %4. Conflictos: %5.%6',
+                Factura."Nº Proyecto", Revisadas, Corregidas, Correctas, Conflictos,
+                DetalleConflictos));
+    end;
+
+    local procedure BuscarLineaProduccionDestinoReparable(
+        LineaOrigen: Record "Job Planning Line";
+        RecursoOrigen: Record Resource;
+        EmpresaDestino: Text;
+        ProyectoDestino: Code[20];
+        var LineaDestino: Record "Job Planning Line"): Boolean
+    begin
+        LineaDestino.Reset();
+        LineaDestino.ChangeCompany(EmpresaDestino);
+        LineaDestino.SetRange("Job No.", ProyectoDestino);
+        LineaDestino.SetRange(Type, LineaDestino.Type::Resource);
+        LineaDestino.SetRange("No.", RecursoOrigen."Nº En Empresa origen");
+
+        LineaDestino.SetRange("Linea en Empresa Origen", LineaOrigen."Line No.");
+        LineaDestino.SetRange("Recurso en Empresa Origen", LineaOrigen."No.");
+        if LineaDestino.FindFirst() then
+            exit(true);
+
+        LineaDestino.SetRange("Recurso en Empresa Origen");
+        if LineaDestino.Count() = 1 then
+            exit(LineaDestino.FindFirst());
+
+        LineaDestino.SetRange("Linea en Empresa Origen", 0);
+        if LineaDestino.Count() = 1 then
+            exit(LineaDestino.FindFirst());
+
+        exit(false);
+    end;
+
     local procedure BuscarLineaProduccionDestino(
         LineaProdOrigen: Record "Job Planning Line";
         EmpresaDestino: Text;
@@ -4366,12 +4474,24 @@ VAR TempVATAmountLineRemainder: Record "VAT Amount Line" temporary);
         if LineaProdDestino.FindFirst() then
             exit(true);
 
-        LineaProdDestino.SetRange("Linea en Empresa Origen");
+        // El recurso de la línea origen puede haberse cambiado después del traspaso,
+        // en cuyo caso "Recurso en Empresa Origen" del destino quedó desfasado.
         LineaProdDestino.SetRange("Recurso en Empresa Origen");
         LineaProdDestino.SetRange(Type, LineaProdDestino.Type::Resource);
         LineaProdDestino.SetRange("No.", ResourceProdOrigen."Nº En Empresa origen");
-        LineaProdDestino.SetRange("Es Produccion", true);
-        exit(LineaProdDestino.FindFirst());
+        if LineaProdDestino.FindFirst() then
+            exit(true);
+
+        // La línea destino puede haberse creado a mano, sin ningún enlace con la de origen.
+        // Solo se acepta si el recurso identifica una única línea sin enlazar, para no
+        // engancharse a la línea equivocada cuando el recurso se repite en el proyecto.
+        LineaProdDestino.SetRange("Linea en Empresa Origen", 0);
+        if LineaProdDestino.Count() = 1 then
+            exit(LineaProdDestino.FindFirst());
+
+        // LineaProdDestino.SetRange("Linea en Empresa Origen");
+        // LineaProdDestino.SetRange("Es Produccion", true);
+        // exit(LineaProdDestino.FindFirst());
     end;
 
     local procedure InsertarRelacionProduccionEmpresaDestino(
@@ -4455,6 +4575,65 @@ VAR TempVATAmountLineRemainder: Record "VAT Amount Line" temporary);
     begin
         Extension := LowerCase(DocumentAttachment."File Extension");
         exit(Extension in ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'heic', '']);
+    end;
+
+    procedure ActualizarFechaUltMovClienteDesdeInsercion(GLEntry: Record "G/L Entry")
+    var
+        Customer: Record Customer;
+    begin
+        if not MovimientoAfectaFechaUltMovCliente(GLEntry) then
+            exit;
+        if not Customer.Get(GLEntry."Source No.") then
+            exit;
+        if (Customer."Fecha ult movimiento" = 0D) or (GLEntry."Posting Date" > Customer."Fecha ult movimiento") then begin
+            Customer."Fecha ult movimiento" := GLEntry."Posting Date";
+            Customer.Modify(false);
+        end;
+    end;
+
+    procedure ActualizarFechaUltMovClienteTrasCambioOEliminacion(GLEntry: Record "G/L Entry")
+    begin
+        if MovimientoAfectaFechaUltMovCliente(GLEntry) then
+            RecalcularFechaUltMovimientoCliente(GLEntry."Source No.");
+    end;
+
+    procedure RecalcularFechaUltMovimientoCliente(CustomerNo: Code[20])
+    var
+        GLEntry: Record "G/L Entry";
+        Customer: Record Customer;
+        MaxDate: Date;
+    begin
+        if CustomerNo = '' then
+            exit;
+        MaxDate := 0D;
+        GLEntry.SetRange("Source Type", GLEntry."Source Type"::Customer);
+        GLEntry.SetRange("Source No.", CustomerNo);
+        GLEntry.SetFilter("G/L Account No.", '4300..4301|4370');
+        if GLEntry.FindSet(false) then
+            repeat
+                if GLEntry."Posting Date" > MaxDate then
+                    MaxDate := GLEntry."Posting Date";
+            until GLEntry.Next() = 0;
+        if not Customer.Get(CustomerNo) then
+            exit;
+        if Customer."Fecha ult movimiento" <> MaxDate then begin
+            Customer."Fecha ult movimiento" := MaxDate;
+            Customer.Modify(false);
+        end;
+    end;
+
+    local procedure MovimientoAfectaFechaUltMovCliente(GLEntry: Record "G/L Entry"): Boolean
+    begin
+        if GLEntry."Source Type" <> GLEntry."Source Type"::Customer then
+            exit(false);
+        exit(CuentaEnRangoFechaUltMovCliente(GLEntry."G/L Account No."));
+    end;
+
+    local procedure CuentaEnRangoFechaUltMovCliente(Cuenta: Code[20]): Boolean
+    begin
+        if (Cuenta >= '4300') and (Cuenta <= '4301') then
+            exit(true);
+        exit(Cuenta = '4370');
     end;
 
 }

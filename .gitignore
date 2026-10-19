@@ -1,3 +1,8 @@
 # Caché del AL Language (VS Code)
 .vscode/.alcache/
 **/.alcache/
+
+# Credenciales y tokens locales
+.vscode/db.local.env
+*.local.env
+

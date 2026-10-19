@@ -3,6 +3,7 @@
 /// </summary>
 reportextension 80100 PedidoCompra extends "Order"
 {
+
     dataset
     {
         modify("Purchase Header")
@@ -22,6 +23,12 @@ reportextension 80100 PedidoCompra extends "Order"
                 "Document Date" := "Order Date";
             end;
 
+        }
+        add(RoundLoop)
+        {
+            column(Desc2_PurchLine; "Purchase Line"."Description 2")
+            {
+            }
         }
         add(CopyLoop)
         {

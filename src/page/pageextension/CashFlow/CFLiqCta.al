@@ -31,7 +31,21 @@ pageextension 80208 CFLiqCta extends "Cash Flow Account Card"
             field("Cód Prestamo"; Rec."Cód Prestamo") { ApplicationArea = All; }
             field("Debe/Haber"; Rec."Debe/Haber") { ApplicationArea = All; }
             field(Desglosar; Rec.Desglosar) { ApplicationArea = All; }
-            field("Vinculado a noº"; Rec."Vinculado a noº") { ApplicationArea = All; }
+            field("Vinculado a noº"; Rec."Vinculado a noº")
+            {
+                ApplicationArea = All;
+                TableRelation = "Cash Flow Account";
+
+                trigger OnValidate()
+                var
+                    CashFlowAccount: Record "Cash Flow Account";
+                begin
+                    if Rec."Vinculado a noº" = '' then
+                        exit;
+                    if not CashFlowAccount.Get(Rec."Vinculado a noº") then
+                        Error('La cuenta de flujo de efectivo %1 no existe.', Rec."Vinculado a noº");
+                end;
+            }
             field("Pago Impuestos"; Rec."Pago Impuestos") { ApplicationArea = All; }
             field("Tipo Saldo"; Rec."Tipo Saldo") { ApplicationArea = All; }
             field("Dia de pago"; Rec."Dia de pago") { ApplicationArea = All; }

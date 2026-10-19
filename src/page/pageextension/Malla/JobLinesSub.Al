@@ -83,60 +83,60 @@ pageextension 75006 JobLinesSub extends "JobLinesSub"
 
         }
     }
-    actions
-    {
-        addafter("JobPlanningLines")
-        {
-            action("Asignar produccion a seleccionadas")
-            {
-                ApplicationArea = All;
-                Caption = 'Asignar produccion a seleccionadas';
-                Image = AssessFinanceCharges;
-                Scope = Repeater;
+    // actions
+    // {
+    //     addafter("JobPlanningLines")
+    //     {
+    //         action("Asignar produccion a seleccionadas")
+    //         {
+    //             ApplicationArea = All;
+    //             Caption = 'Asignar produccion a seleccionadas';
+    //             Image = AssessFinanceCharges;
+    //             Scope = Repeater;
 
-                trigger OnAction()
-                var
-                    JobPlanningLine: Record "Job Planning Line";
-                    Tipo: Code[20];
-                    Res: Record Resource;
-                    rProd: Record "Recursos de Producción";
-                    Control: Codeunit "ControlProcesos";
-                begin
-                    CurrPage.SetSelectionFilter(JobPlanningLine);
-                    JobPlanningLine.SetRange(Type, JobPlanningLine.Type::Resource);
-                    JobPlanningLine.Modifyall(Cartel, false);
-                    JobPlanningLine.Modifyall(Lona, false);
-                    JobPlanningLine.Modifyall(Vinilo, false);
-                    JobPlanningLine.Modifyall(Otros, false);
-                    JobPlanningLine.ModifyAll("Sin Producción", false);
-                    JobPlanningLine.ModifyAll("Solo Producción", false);
-                    If JobPlanningLine.FindSet() Then
-                        Repeat
-                            Res.GET(JobPlanningLine."No.");
-                            If Res."Producción" then Error('La linea no puede ser de producción');
-                            If (Tipo <> '') And (Tipo <> Res."Tipo Recurso") Then Error('No se pueden mezclar tipos de recursos');
-                        Until JobPlanningLine.Next = 0;
-                    rProd.SetRange("Tipo de Soporte", Res."Tipo Recurso");
-                    If Page.RunModal(0, rProd) = Action::LookupOK then begin
-                        case rProd.Material of
-                            'Cartel':
-                                JobPlanningLine.Modifyall(Cartel, true);
-                            'Lona':
-                                JobPlanningLine.Modifyall(Lona, true);
-                            'Vinilo':
-                                JobPlanningLine.Modifyall(Vinilo, true);
-                            else
-                                JobPlanningLine.Modifyall(Otros, true);
+    //             trigger OnAction()
+    //             var
+    //                 JobPlanningLine: Record "Job Planning Line";
+    //                 Tipo: Code[20];
+    //                 Res: Record Resource;
+    //                 rProd: Record "Recursos de Producción";
+    //                 Control: Codeunit "ControlProcesos";
+    //             begin
+    //                 CurrPage.SetSelectionFilter(JobPlanningLine);
+    //                 JobPlanningLine.SetRange(Type, JobPlanningLine.Type::Resource);
+    //                 JobPlanningLine.Modifyall(Cartel, false);
+    //                 JobPlanningLine.Modifyall(Lona, false);
+    //                 JobPlanningLine.Modifyall(Vinilo, false);
+    //                 JobPlanningLine.Modifyall(Otros, false);
+    //                 JobPlanningLine.ModifyAll("Sin Producción", false);
+    //                 JobPlanningLine.ModifyAll("Solo Producción", false);
+    //                 If JobPlanningLine.FindSet() Then
+    //                     Repeat
+    //                         Res.GET(JobPlanningLine."No.");
+    //                         If Res."Producción" then Error('La linea no puede ser de producción');
+    //                         If (Tipo <> '') And (Tipo <> Res."Tipo Recurso") Then Error('No se pueden mezclar tipos de recursos');
+    //                     Until JobPlanningLine.Next = 0;
+    //                 rProd.SetRange("Tipo de Soporte", Res."Tipo Recurso");
+    //                 If Page.RunModal(0, rProd) = Action::LookupOK then begin
+    //                     case rProd.Material of
+    //                         'Cartel':
+    //                             JobPlanningLine.Modifyall(Cartel, true);
+    //                         'Lona':
+    //                             JobPlanningLine.Modifyall(Lona, true);
+    //                         'Vinilo':
+    //                             JobPlanningLine.Modifyall(Vinilo, true);
+    //                         else
+    //                             JobPlanningLine.Modifyall(Otros, true);
 
-                        end;
-                        commit;
-                        Control.CrearLineaProduccion(JobPlanningLine, rProd.Material, True, JobPlanningLine);
-                    end;
+    //                     end;
+    //                     commit;
+    //                     Control.CrearLineaProduccion(JobPlanningLine, rProd.Material, True, JobPlanningLine);
+    //                 end;
 
-                end;
-            }
-        }
-    }
+    //             end;
+    //         }
+    //     }
+    // }
 
     PROCEDURE CreaReservas();
     VAR

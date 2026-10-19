@@ -1013,7 +1013,7 @@ page 50012 "Lista de facturas"
         if Activo(Rec."Albarán Empresa Origen") THEN Color := 'Ambiguous';
         PurchaseHeader.SetRange("Vendor Invoice No.", Rec."No.");
         if PurchaseHeader.FindFirst() Then
-            Color := 'StandardAccent';
+            Color := 'StrongAccent';
         HistPurchase.SetRange("Vendor Invoice No.", Rec."No.");
         if HistPurchase.FindFirst() Then
             Color := 'StrongAccent';
@@ -1994,7 +1994,7 @@ page 50013 "Lista de Abonos"
         if Rec."Albarán Empresa Origen" <> '' THEN Color := 'Strong';
         PurchaseHeader.SetRange("Vendor Cr. Memo No.", Rec."No.");
         if PurchaseHeader.FindFirst() Then
-            Color := 'StandardAccent';
+            Color := 'StrongAccent';
         HistPurchase.SetRange("Vendor Cr. Memo No.", Rec."No.");
         if HistPurchase.FindFirst() Then
             Color := 'StrongAccent';

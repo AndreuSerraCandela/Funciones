@@ -464,9 +464,7 @@ codeunit 50015 ControldeEventosCodeunits
         //$005(F)
     end;
 
-#pragma warning disable AL0432 // TODO: - Eliminar 23
     [EventSubscriber(ObjectType::Codeunit, 12, 'OnAfterCustLedgEntryInsert', '', false, false)]
-#pragma warning restore AL0432 // TODO: - Eliminar 23
     local procedure OnAfterCustLedgEntryInsert(var CustLedgerEntry: Record "Cust. Ledger Entry"; GenJournalLine: Record "Gen. Journal Line"; DtldLedgEntryInserted: Boolean)
     begin
         if ((GenJournalLine."Document Type" = GenJournalLine."Document Type"::Invoice)
@@ -700,6 +698,7 @@ codeunit 50015 ControldeEventosCodeunits
         GLEntry."Periodo de Pago" := GenJournalLine."Periodo de Pago";
         GLEntry."Pago Impuestos" := GenJournalLine."Pago Impuestos";
 
+        Control.ActualizarFechaUltMovClienteDesdeInsercion(GLEntry);
     end;
 
     [EventSubscriber(ObjectType::Codeunit, 12, 'OnBeforeInsertDtldVendLedgEntry', '', false, false)]
@@ -1739,12 +1738,20 @@ codeunit 50015 ControldeEventosCodeunits
     local procedure OnRunOnBeforeFinalizePosting(var PurchaseHeader: Record "Purchase Header"; var PurchRcptHeader: Record "Purch. Rcpt. Header"; var PurchInvHeader: Record "Purch. Inv. Header"; var PurchCrMemoHdr: Record "Purch. Cr. Memo Hdr."; var ReturnShipmentHeader: Record "Return Shipment Header"; var GenJnlPostLine: Codeunit "Gen. Jnl.-Post Line"; CommitIsSuppressed: Boolean)
     var
         SalesInvHeader: Record "Sales invoice header";
+        SalesCrMemoHeader: Record "Sales Cr.Memo Header";
     begin
-        if PurchInvHeader."Empresa Factura" <> '' Then begin
-            SalesInvHeader.ChangeCompany(PurchInvHeader."Empresa Factura");
+        if PurchaseHeader."Empresa Factura" <> '' Then begin
+            SalesInvHeader.ChangeCompany(PurchaseHeader."Empresa Factura");
             if SalesInvHeader.Get(PurchInvHeader."Vendor Invoice No.") Then begin
                 SalesInvHeader."Pte Contabilicación" := false;
                 SalesInvHeader.Modify();
+                exit;
+            end;
+            SalesCrMemoHeader.ChangeCompany(PurchaseHeader."Empresa Factura");
+            if SalesCrMemoHeader.Get(PurchCrMemoHdr."Vendor Cr. Memo No.") Then begin
+                SalesCrMemoHeader."Pte Contabilicación" := false;
+                SalesCrMemoHeader.Modify();
+                exit;
             end;
         end;
     end;

@@ -9,6 +9,9 @@ codeunit 50006 "Desglose Reservas Simple"
 {
     var
         ProyectosRegenerados: List of [Code[20]];
+        RepartoProduccionVentaErr: Label 'No se pudo repartir la línea %1 del borrador %2 (n.º factura previsto %3). Recurso de producción %4, n.º línea proyecto %5, proyecto %6. No se encontraron reservas válidas. Revise Producciones relacionadas y las reservas del soporte/proyecto destino.';
+        RepartoProduccionVentaOtraEmpErr: Label 'No se pudo repartir la línea %1 del borrador %2 (n.º factura previsto %3).\Recurso %4, proyecto %5.\El recurso se procesa en %6 como %7, proyecto %8, pero no se encontraron reservas válidas en el soporte relacionado.\Revise Producciones relacionadas y las reservas del proyecto destino.';
+        RepartoProduccionCompraErr: Label 'No se pudo repartir la línea %1 del documento %2: recurso de producción %3, línea de proyecto %4, proyecto %5. Revise Producciones relacionadas y que existan reservas en el soporte/proyecto destino.';
 
     /// <summary>
     /// Desglosa líneas temporales de venta en una línea por recurso reservado distinto.
@@ -19,7 +22,8 @@ codeunit 50006 "Desglose Reservas Simple"
         var LineasResultado: Record "Sales Invoice Line" temporary;
         EmpresaReservas: Text;
         ProyectoReservas: Code[20];
-        CurrencyCode: Code[10]; ProyectoCabecera: Code[20])
+        CurrencyCode: Code[10]; ProyectoCabecera: Code[20];
+        DocumentoBorrador: Code[20])
     var
         LineaOrigen: Record "Sales Invoice Line" temporary;
         EmpresaLinea: Text;
@@ -45,7 +49,7 @@ codeunit 50006 "Desglose Reservas Simple"
 
                 DesglosarLineaVenta(
                     LineaOrigen, LineasResultado, EmpresaLinea,
-                    ProyectoCabecera, CurrencyCode, ProyectoLinea);
+                    ProyectoCabecera, CurrencyCode, ProyectoLinea, DocumentoBorrador);
             until LineaOrigen.Next() = 0;
     end;
 
@@ -92,7 +96,8 @@ codeunit 50006 "Desglose Reservas Simple"
         var LineasResultado: Record "Sales Invoice Line" temporary;
         EmpresaReservas: Text;
         ProyectoReservas: Code[20];
-        CurrencyCode: Code[10]; ProyectoLineas: Code[20])
+        CurrencyCode: Code[10]; ProyectoLineas: Code[20];
+        DocumentoBorrador: Code[20])
     var
         TempRecurso: Record Resource temporary;
         EmpresasPorRecurso: Dictionary of [Code[20], Text];
@@ -122,7 +127,7 @@ codeunit 50006 "Desglose Reservas Simple"
             TempRecurso, EmpresasPorRecurso, ProyectosPorRecurso,
             HuboAgrupado, EsProduccion);
         NumeroRecursos := TempRecurso.Count();
-        if NumeroRecurso = 0 Then begin
+        if NumeroRecursos = 0 Then begin
             CargarRecursosVenta(
                    LineaOrigen, EmpresaReservas, ProyectoLineas,
                    TempRecurso, EmpresasPorRecurso, ProyectosPorRecurso,
@@ -132,6 +137,8 @@ codeunit 50006 "Desglose Reservas Simple"
         if NumeroRecursos = 0 then begin
             ComprobarSinRecursos(
                 LineaOrigen."No.", EmpresaReservas, ProyectoReservas);
+            if EsProduccion then
+                ErrorRepartoProduccionVenta(LineaOrigen, ProyectoReservas, ProyectoLineas, DocumentoBorrador);
             InsertarLineaVenta(LineaOrigen, LineasResultado);
             exit;
         end;
@@ -203,7 +210,7 @@ codeunit 50006 "Desglose Reservas Simple"
             TempRecurso, EmpresasPorRecurso, ProyectosPorRecurso,
             HuboAgrupado, EsProduccion);
         NumeroRecursos := TempRecurso.Count();
-        if NumeroRecurso = 0 Then begin
+        if NumeroRecursos = 0 Then begin
             CargarRecursosCompra(
                    LineaOrigen, EmpresaReservas, ProyectoLineas,
                    TempRecurso, EmpresasPorRecurso, ProyectosPorRecurso,
@@ -213,6 +220,8 @@ codeunit 50006 "Desglose Reservas Simple"
         if NumeroRecursos = 0 then begin
             ComprobarSinRecursos(
                 LineaOrigen."No.", EmpresaReservas, ProyectoReservas);
+            if EsProduccion then
+                ErrorRepartoProduccionCompra(LineaOrigen, ProyectoReservas, ProyectoLineas);
             InsertarLineaCompra(LineaOrigen, LineasResultado);
             exit;
         end;
@@ -826,5 +835,67 @@ codeunit 50006 "Desglose Reservas Simple"
         if Resultado.FindLast() then
             exit(Resultado."Line No." + 10000);
         exit(10000);
+    end;
+
+    local procedure ErrorRepartoProduccionVenta(
+        Linea: Record "Sales Invoice Line" temporary;
+        ProyectoCabecera: Code[20];
+        ProyectoLinea: Code[20];
+        DocumentoBorrador: Code[20])
+    var
+        Proyecto: Code[20];
+        ProyectoDestino: Code[20];
+        RecursoVisible: Code[20];
+    begin
+        Proyecto := Linea."Job No.";
+        if Proyecto = '' then
+            Proyecto := ProyectoCabecera;
+        if Proyecto = '' then
+            Proyecto := ProyectoLinea;
+        ProyectoDestino := Linea."Proyecto Origen";
+        if ProyectoDestino = '' then
+            ProyectoDestino := ProyectoLinea;
+        RecursoVisible := RecursoVisibleEnEmpresaActual(Linea);
+        if (Linea."Empresa Origen" <> '') and (RecursoVisible <> Linea."No.") then
+            Error(
+                RepartoProduccionVentaOtraEmpErr,
+                Linea."Line No.", DocumentoBorrador, Linea."Document No.",
+                RecursoVisible, Proyecto,
+                Linea."Empresa Origen", Linea."No.", ProyectoDestino);
+        Error(
+            RepartoProduccionVentaErr,
+            Linea."Line No.", DocumentoBorrador, Linea."Document No.",
+            Linea."No.", Linea."No Linea proyecto", Proyecto);
+    end;
+
+    local procedure RecursoVisibleEnEmpresaActual(Linea: Record "Sales Invoice Line" temporary): Code[20]
+    var
+        Recurso: Record Resource;
+    begin
+        if Linea."Empresa Origen" = '' then
+            exit(Linea."No.");
+        Recurso.SetRange("Empresa Origen", Linea."Empresa Origen");
+        Recurso.SetRange("Nº En Empresa origen", Linea."No.");
+        if Recurso.FindFirst() then
+            exit(Recurso."No.");
+        exit(Linea."No.");
+    end;
+
+    local procedure ErrorRepartoProduccionCompra(
+        Linea: Record "Purch. Inv. Line" temporary;
+        ProyectoCabecera: Code[20];
+        ProyectoLinea: Code[20])
+    var
+        Proyecto: Code[20];
+    begin
+        Proyecto := ProyectoCabecera;
+        if Proyecto = '' then
+            Proyecto := ProyectoLinea;
+        if Proyecto = '' then
+            Proyecto := Linea."Job No.";
+        Error(
+            RepartoProduccionCompraErr,
+            Linea."Line No.", Linea."Document No.", Linea."No.",
+            Linea."Linea de proyecto", Proyecto);
     end;
 }

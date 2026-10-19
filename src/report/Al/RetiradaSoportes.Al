@@ -291,23 +291,33 @@ Report 50042 "Retirada fijacion Soportes"
                 TempBlob.CreateInStream(InStr);
                 "Det_Orden_fijacion".Image2.ImportStream(InStr, Resource2.Nombre);
             end;
-            If rOrden."Nº Qr" <> 0 Then begin
-                Clear(TempBlob);
-                Clear(InStr);
-                gTask.GenerateQRCodeImage('https://gtasks-app.deploy.malla.es/IdQr/' + Format(rOrden."Nº Orden") + '-R' + Format(rOrden."Nº Qr"), TempBlob);
-                tempblob.CreateInStream(InStream);
-                Base64 := Base64Convert.ToBase64(InStream);
-                Clear(TempBlob);
-                TempBlob.CreateOutStream(OutStr);
-                Base64Convert.FromBase64(base64, OutStr);
-                TempBlob.CreateInStream(InStr);
-                If not Resource2.GET(rOrden."Nº Orden", rOrden."Nº Qr") then Resource2.init;
-                "Det_Orden_fijacion"."Qr Retirada".ImportStream(InStr, Resource2.Nombre);
-
+            if (rOrden."Nº Qr" = 0) and (rOrden."Nº Reserva" <> 0) then begin
+                rOrden."Nº Qr" := rOrden."Nº Reserva";
+                rOrden.Modify(true);
             end;
+            if rOrden."Nº Qr" = 0 then
+                Error('La línea reserva %1 (recurso %2) no tiene Nº Qr. Vuelva a generar la orden de fijación o asigne el QR en la línea.', rOrden."Nº Reserva", rOrden."Nº Recurso");
+            Clear(TempBlob);
+            Clear(InStr);
+            gTask.GenerateQRCodeImage(
+                'https://gtasks-app.deploy.malla.es/IdQr/' + Format(rOrden."Nº Orden") + '-R' + Format(rOrden."Nº Qr"), TempBlob);
+            if not TempBlob.HasValue() then
+                Error('No se pudo generar la imagen QR de retirada para la orden %1, reserva %2 (URL IdQr/%3-R%4).', rOrden."Nº Orden", rOrden."Nº Reserva", rOrden."Nº Orden", rOrden."Nº Qr");
+            TempBlob.CreateInStream(InStream);
+            Base64 := Base64Convert.ToBase64(InStream);
+            Clear(TempBlob);
+            TempBlob.CreateOutStream(OutStr);
+            Base64Convert.FromBase64(base64, OutStr);
+            TempBlob.CreateInStream(InStr);
+            If not Resource2.GET(rOrden."Nº Orden", rOrden."Nº Qr") then
+                Resource2.Init();
+            if Resource2.Nombre = '' then
+                Resource2.Nombre := 'Qr_Retirada_' + Format(rOrden."Nº Orden") + '-R' + Format(rOrden."Nº Qr") + '.png';
+            "Det_Orden_fijacion"."Qr Retirada".ImportStream(InStr, Resource2.Nombre);
 
             "Det_Orden_fijacion".Modify();
-            if Not Det_Orden_fijacion."Qr Retirada".HasValue Then Error('No se ha generado el Qr de Retirada');
+            if Not Det_Orden_fijacion."Qr Retirada".HasValue then
+                Error('No se ha generado el Qr de Retirada (orden %1, reserva %2).', rOrden."Nº Orden", rOrden."Nº Reserva");
         end;
 
         // if j = 3 Then begin

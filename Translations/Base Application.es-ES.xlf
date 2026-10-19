@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">
+  <file datatype="xml" source-language="en-US" target-language="es-ES" original="Base Application">
+    <body>
+      <group id="body">
+        <trans-unit id="Enum 4149717694 - EnumValue 1469700499 - Property 2879900210" maxwidth="0" size-unit="char" translate="yes" xml:space="preserve">
+          <source>Allocation Account</source>
+          <target state="translated">Asignación</target>
+          <note from="Developer" annotates="general" priority="2">Evita la coincidencia con Cuenta al escribir en Tipo cuenta.</note>
+          <note from="Xliff Generator" annotates="general" priority="3">Enum Gen. Journal Account Type - EnumValue Allocation Account - Property Caption</note>
+        </trans-unit>
+      </group>
+    </body>
+  </file>
+</xliff>

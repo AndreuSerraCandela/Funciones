@@ -1547,6 +1547,8 @@ codeunit 50002 "Gestion Proyecto"
         Borrar: Boolean;
         VatPostingSetup: Record "Vat Posting Setup";
         confcompra: Record "Purchases & Payables Setup";
+        JobDestino: Record Job;
+        ProyectoDestino: Code[20];
     begin
         rIc.Get();
         Customer.Get(Factura."Bill-to Customer No.");
@@ -1559,13 +1561,21 @@ codeunit 50002 "Gestion Proyecto"
         Vendor.FindFirst();
         rCabCompr.Init();
         rCabCompr."Buy-from Vendor No." := Vendor."No.";
-        rCabCompr."Document Type" := rCabCompr."Document Type"::Invoice;
+        if Factura."Document Type" = Factura."Document Type"::"Credit Memo" then
+            rCabCompr."Document Type" := rCabCompr."Document Type"::"Credit Memo"
+        else
+            rCabCompr."Document Type" := rCabCompr."Document Type"::Invoice;
 
         rCabCompr."No." := Factura."Factura Compra";
         rCabCompr.INSERT(FALSE);
-        rCabCompr.VALIDATE("No. Series", ConfCompra."Order Nos.");
-        rCabCompr.VALIDATE("Posting No. Series", ConfCompra."Posted Invoice Nos.");
-        rCabCompr.VALIDATE("Receiving No. Series", ConfCompra."Posted Receipt Nos.");
+        if rCabCompr."Document Type" = rCabCompr."Document Type"::"Credit Memo" then begin
+            rCabCompr.VALIDATE("No. Series", ConfCompra."Credit Memo Nos.");
+            rCabCompr.VALIDATE("Posting No. Series", ConfCompra."Posted Credit Memo Nos.");
+        end else begin
+            rCabCompr.VALIDATE("No. Series", ConfCompra."Order Nos.");
+            rCabCompr.VALIDATE("Posting No. Series", ConfCompra."Posted Invoice Nos.");
+            rCabCompr.VALIDATE("Receiving No. Series", ConfCompra."Posted Receipt Nos.");
+        end;
         rCabCompr.VALIDATE("Posting Date", Factura."Posting Date");
         rCabCompr.VALIDATE("Document Date", rCabCompr."Posting Date");
         rCabCompr.VALIDATE("Expected Receipt Date", WORKDATE);
@@ -1610,6 +1620,25 @@ codeunit 50002 "Gestion Proyecto"
         rCabCompr."Empresa Factura" := CompanyName;
         rCabCompr."Posting Description" := Factura."Posting Description";
         rCabCompr.VALIDATE("Your Reference", Factura."Nº Contrato");
+        ProyectoDestino := '';
+        SalesLineFac.SetRange("Document Type", Factura."Document Type");
+        SalesLineFac.SetRange("Document No.", Factura."No.");
+        SalesLineFac.SetFilter("Job No.", '<>%1', '');
+        if SalesLineFac.FindSet() then
+            repeat
+                JobDestino.ChangeCompany(Factura."Empresa Origen Alb");
+                if JobDestino.Get(SalesLineFac."Job No.") then
+                    ProyectoDestino := JobDestino."No.";
+            until (SalesLineFac.Next() = 0) or (ProyectoDestino <> '');
+        if ProyectoDestino = '' then begin
+            JobDestino.ChangeCompany(Factura."Empresa Origen Alb");
+            JobDestino.SetCurrentKey("Proyecto en empresa Origen");
+            JobDestino.SetRange("Proyecto en empresa Origen", Factura."Nº Proyecto");
+            if JobDestino.FindFirst() then
+                ProyectoDestino := JobDestino."No.";
+        end;
+        if ProyectoDestino <> '' then
+            rCabCompr.VALIDATE("Nº Proyecto", ProyectoDestino);
         rCabCompr.MODIFY(FALSE);
         rCabCompr2 := rCabCompr;
         If rCabCompr2.Insert() then Borrar := true;
@@ -1693,6 +1722,9 @@ codeunit 50002 "Gestion Proyecto"
                 rLinCompra."Fecha final recurso" := SalesLineFac."Fecha final recurso";
                 rLinCompra."Empresa Origen" := CompanyName;
                 rLinCompra."Proyecto Origen" := Factura."Nº Proyecto";
+                if rCabCompr."Nº Proyecto" <> '' then
+                    rLinCompra."Job No." := rCabCompr."Nº Proyecto";
+                rLinCompra."Linea de proyecto" := SalesLineFac."No linea proyecto";
 
                 rLinCompra.Description := SalesLineFac.Description;
                 if rLinCompra."No." = '' Then
@@ -1948,6 +1980,7 @@ codeunit 50002 "Gestion Proyecto"
     var
         LineaContrato: Record "Sales Line";
         Recurso: Record Resource;
+        EmpresaCompra: Text[30];
     begin
         LineaContrato.SetRange("Document Type", ContratoOrigen."Document Type");
         LineaContrato.SetRange("Document No.", ContratoOrigen."No.");
@@ -1955,12 +1988,21 @@ codeunit 50002 "Gestion Proyecto"
         if LineaContrato.FindSet(true) then
             repeat
                 if LineaContrato.Type = LineaContrato.Type::Resource then
-                    if Recurso.Get(LineaContrato."No.") then
-                        if (Recurso."Empresa Origen" <> CompanyName) and (Recurso."Nº En Empresa origen" <> '') then
-                            if LineaContrato."Empresa Compra" <> Recurso."Empresa Origen" then begin
-                                LineaContrato."Empresa Compra" := Recurso."Empresa Origen";
-                                LineaContrato.Modify(true);
-                            end;
+                    if Recurso.Get(LineaContrato."No.") then begin
+                        EmpresaCompra := '';
+                        if (Recurso."Empresa Origen" <> '') and
+                           (Recurso."Empresa Origen" <> CompanyName) and
+                           (Recurso."Nº En Empresa origen" <> '')
+                        then
+                            EmpresaCompra := CopyStr(Recurso."Empresa Origen", 1, MaxStrLen(EmpresaCompra));
+
+                        // Si el recurso deja de ser de otra empresa hay que vaciar la empresa de
+                        // compra; en caso contrario la línea se seguiría tratando como interempresa.
+                        if LineaContrato."Empresa Compra" <> EmpresaCompra then begin
+                            LineaContrato."Empresa Compra" := EmpresaCompra;
+                            LineaContrato.Modify(true);
+                        end;
+                    end;
             until LineaContrato.Next() = 0;
     end;
 
@@ -2334,6 +2376,8 @@ codeunit 50002 "Gestion Proyecto"
                 //r357.CHANGECOMPANY(rJobt."Bill-to Contact");
                 rRecurs.CHANGECOMPANY(rJobt."Bill-to Contact");
                 rPresup.SETRANGE(rPresup."Job No.", rJob2."No.");
+                rPresup.SETFILTER(rPresup."Crear pedidos", '%1|%2', rPresup."Crear pedidos"::"De Venta",
+                                                                    rPresup."Crear pedidos"::"De Compra Y De Venta");
                 rLin.CHANGECOMPANY(rJobt."Bill-to Contact");
                 if rPresup.FIND('-') THEN
                     REPEAT
@@ -4616,9 +4660,14 @@ codeunit 50002 "Gestion Proyecto"
                 if RecursoRelacionadoOrigen.Get(RelacionOrigen."No.2") then
                     if RecursoRelacionadoOrigen."Nº En Empresa origen" <> '' then
                         RelacionDestino."No.2" := RecursoRelacionadoOrigen."Nº En Empresa origen";
-                if RelacionOrigen."Job No.2" = NoProyectoOrigen then
+                if RelacionOrigen."Job No.2" = NoProyectoOrigen then begin
                     RelacionDestino."Job No.2" := NoProyectoDestino;
-                if RelacionDestino.Empresa = '' then
+                    // El soporte destino ya es de esta empresa: no heredar la empresa de origen.
+                    RelacionDestino.Empresa := '';
+                end;
+                if (RelacionDestino.Empresa = '') and
+                   (RelacionDestino."Job No.2" <> NoProyectoDestino)
+                then
                     RelacionDestino.Empresa := CopyStr(
                         EmpresaOrigen, 1, MaxStrLen(RelacionDestino.Empresa));
                 if RelacionDestino.Empresa = CompanyName then
