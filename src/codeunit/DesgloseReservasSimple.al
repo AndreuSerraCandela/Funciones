@@ -57,6 +57,26 @@ codeunit 50006 "Desglose Reservas Simple"
     /// Desglosa líneas temporales de compra en una línea por recurso reservado distinto.
     /// La agrupación por dimensiones la hace después el buffer de contabilización.
     /// </summary>
+    /// <summary>
+    /// Desglosa líneas temporales de albarán de compra (mismo criterio que factura de compra).
+    /// </summary>
+    procedure DesglosarAlbaranCompra(
+        var LineasOrigen: Record "Purch. Rcpt. Line" temporary;
+        var LineasResultado: Record "Purch. Rcpt. Line" temporary;
+        EmpresaReservas: Text;
+        ProyectoReservas: Code[20];
+        CurrencyCode: Code[10])
+    var
+        LineasInvOrigen: Record "Purch. Inv. Line" temporary;
+        LineasInvResultado: Record "Purch. Inv. Line" temporary;
+    begin
+        TransferirRcptLineAInvLine(LineasOrigen, LineasInvOrigen);
+        DesglosarCompra(
+            LineasInvOrigen, LineasInvResultado,
+            EmpresaReservas, ProyectoReservas, CurrencyCode);
+        TransferirInvLineARcptLine(LineasInvResultado, LineasResultado);
+    end;
+
     procedure DesglosarCompra(
         var LineasOrigen: Record "Purch. Inv. Line" temporary;
         var LineasResultado: Record "Purch. Inv. Line" temporary;
@@ -67,7 +87,6 @@ codeunit 50006 "Desglose Reservas Simple"
         LineaOrigen: Record "Purch. Inv. Line" temporary;
         EmpresaLinea: Text;
         ProyectoLinea: Code[20];
-        ProyectoCabecera: Code[20];
     begin
         LineasResultado.Reset();
         LineasResultado.DeleteAll();
@@ -87,7 +106,7 @@ codeunit 50006 "Desglose Reservas Simple"
                     ProyectoLinea := ProyectoReservas;
                 DesglosarLineaCompra(
                     LineaOrigen, LineasResultado, EmpresaLinea,
-                    ProyectoCabecera, CurrencyCode, ProyectoLinea);
+                    ProyectoReservas, CurrencyCode, ProyectoLinea);
             until LineaOrigen.Next() = 0;
     end;
 
@@ -360,7 +379,7 @@ codeunit 50006 "Desglose Reservas Simple"
 
         if Recurso.Producción then begin
             EsProduccion := true;
-            RegenerarProduccion(ProyectoReservas, EmpresaReservas);
+            RegenerarProduccion(ProyectoReservas);
             CargarReservasProduccion(
                 Linea."No Linea proyecto", Linea."No.", ProyectoReservas,
                 EmpresaReservas, TempReserva, EmpresasPorReserva, HuboAgrupado);
@@ -400,7 +419,7 @@ codeunit 50006 "Desglose Reservas Simple"
 
         if Recurso.Producción then begin
             EsProduccion := true;
-            RegenerarProduccion(ProyectoReservas, EmpresaReservas);
+            RegenerarProduccion(ProyectoReservas);
             CargarReservasProduccion(
                 Linea."Linea de proyecto", Linea."No.", ProyectoReservas,
                 EmpresaReservas, TempReserva, EmpresasPorReserva, HuboAgrupado);
@@ -444,23 +463,25 @@ codeunit 50006 "Desglose Reservas Simple"
     end;
 
     /// <summary>
-    /// Rehace las relaciones de producción desde las reservas vivas antes de desglosar,
-    /// igual que hacía ContAlb.Produccion. Solo actúa en la empresa actual: en interempresa
-    /// la asignación se refleja al regenerar desde la empresa que tiene la producción.
+    /// Crea las relaciones de producción que falten antes de desglosar, con la misma
+    /// asignación automática de la ficha del proyecto. Solo actúa si el proyecto existe
+    /// en la empresa actual; esa acción ya resuelve las reservas de la empresa origen.
+    /// Las relaciones que ya existen se dejan como están.
     /// </summary>
-    local procedure RegenerarProduccion(Proyecto: Code[20]; Empresa: Text)
+    local procedure RegenerarProduccion(Proyecto: Code[20])
     var
+        ProyectoActual: Record Job;
         ControlProcesos: Codeunit ControlProcesos;
     begin
         if Proyecto = '' then
             exit;
-        if (Empresa <> '') and (Empresa <> CompanyName) then
+        if not ProyectoActual.Get(Proyecto) then
             exit;
         if ProyectosRegenerados.Contains(Proyecto) then
             exit;
 
         ProyectosRegenerados.Add(Proyecto);
-        ControlProcesos.AsignarProduccionAutomatica(Proyecto, true);
+        ControlProcesos.AsignarProduccionAutomatica(Proyecto);
     end;
 
     local procedure InicializarBufferReservas(
@@ -879,6 +900,52 @@ codeunit 50006 "Desglose Reservas Simple"
         if Recurso.FindFirst() then
             exit(Recurso."No.");
         exit(Linea."No.");
+    end;
+
+    local procedure TransferirRcptLineAInvLine(
+        var RcptOrigen: Record "Purch. Rcpt. Line" temporary;
+        var InvDestino: Record "Purch. Inv. Line" temporary)
+    var
+        RcptLinea: Record "Purch. Rcpt. Line" temporary;
+    begin
+        InvDestino.Reset();
+        InvDestino.DeleteAll();
+        RcptLinea.Copy(RcptOrigen, true);
+        RcptLinea.Reset();
+        if RcptLinea.FindSet() then
+            repeat
+                InvDestino.Init();
+                InvDestino.TransferFields(RcptLinea);
+                InvDestino."Linea de proyecto" := RcptLinea."Linea de proyecto";
+                InvDestino.Recurso := RcptLinea.Recurso;
+                InvDestino.Quantity := RcptLinea.Quantity;
+                if InvDestino.Quantity = 0 then
+                    InvDestino.Quantity := RcptLinea."Qty. Rcd. Not Invoiced";
+                InvDestino.Insert();
+            until RcptLinea.Next() = 0;
+    end;
+
+    local procedure TransferirInvLineARcptLine(
+        var InvOrigen: Record "Purch. Inv. Line" temporary;
+        var RcptDestino: Record "Purch. Rcpt. Line" temporary)
+    var
+        InvLinea: Record "Purch. Inv. Line" temporary;
+    begin
+        RcptDestino.Reset();
+        RcptDestino.DeleteAll();
+        InvLinea.Copy(InvOrigen, true);
+        InvLinea.Reset();
+        if InvLinea.FindSet() then
+            repeat
+                RcptDestino.Init();
+                RcptDestino.TransferFields(InvLinea);
+                RcptDestino."Linea de proyecto" := InvLinea."Linea de proyecto";
+                RcptDestino.Recurso := InvLinea.Recurso;
+                RcptDestino."Qty. Rcd. Not Invoiced" := InvLinea.Quantity;
+                if RcptDestino.Quantity = 0 then
+                    RcptDestino.Quantity := InvLinea.Quantity;
+                RcptDestino.Insert();
+            until InvLinea.Next() = 0;
     end;
 
     local procedure ErrorRepartoProduccionCompra(

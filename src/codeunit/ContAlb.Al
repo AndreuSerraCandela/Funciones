@@ -6705,6 +6705,7 @@ Codeunit 50014 ContabAlb
         lbAgrupado: Boolean;
         lDefDim: Record "Default Dimension";
         lcContoldeProcesos: Codeunit ControlProcesos;
+        DesgloseSimple: Codeunit "Desglose Reservas Simple";
     BEGIN
         WITH pPurchaseRcptHdr DO BEGIN
             if not lPurchaseHeader.Get(lPurchaseHeader."Document Type"::Order, pPurchaseRcptHdr."Order No.") then lPurchaseHeader.Init();
@@ -6830,6 +6831,11 @@ Codeunit 50014 ContabAlb
                     gRecursoAgrupado := lResource."Recurso Agrupado";
                 UNTIL lPurchRcptLineOrg.NEXT = 0;
 
+            if UsarDesgloseReservasSimple() then
+                DesgloseSimple.DesglosarAlbaranCompra(
+                    lPurchRcptLineTMP, lPurchRcptLineTMPt2,
+                    CompanyName, "Nº Proyecto", lPurchaseHeader."Currency Code")
+            else begin
             //Recorro la tabla de lineas de factura para buscar si tiene recursos agrupadod
             lPurchRcptLineTMP.SETRANGE(lPurchRcptLineTMP."Document No.", "No.");
             liLinea := 10000;
@@ -6979,6 +6985,7 @@ Codeunit 50014 ContabAlb
                 UNTIL lPurchRcptLineTMP.NEXT = 0;
             // Ahora busco si es de producción
             Produccion(lPurchRcptLineTMPt, lPurchRcptLineTMPt2, lResource, "Nº Proyecto", lbAgrupado, lPurchaseHeader."Currency Code");
+            end;
             if lPurchRcptHdr.GET("No.") THEN BEGIN
                 lPurchHeaderArch.TransferFields(lPurchRcptHdr);
                 lPurchHeaderArch."Document Type" := lPurchHeaderArch."Document Type"::Order;
@@ -7073,16 +7080,18 @@ Codeunit 50014 ContabAlb
                     END;
                     if lPurchRcptLineTMPt2."Gen. Prod. Posting Group" <> '' Then
                         lPurchaseLineArch."Gen. Prod. Posting Group" := lPurchRcptLineTMPt2."Gen. Prod. Posting Group";
-                    if lPurchaseLineArch."Shortcut Dimension 1 Code" <> '' Then
-                        lPurchaseLineArch.VALIDATE("Shortcut Dimension 1 Code", lPurchaseLineArch."Shortcut Dimension 1 Code");
-                    if lPurchaseLineArch."Shortcut Dimension 2 Code" <> '' Then
-                        lPurchaseLineArch.VALIDATE("Shortcut Dimension 2 Code", lPurchaseLineArch."Shortcut Dimension 2 Code");
-                    if lPurchaseLineArch."Shortcut Dimension 3 Code" <> '' Then
-                        lPurchaseLineArch.VALIDATE("Shortcut Dimension 3 Code", lPurchaseLineArch."Shortcut Dimension 3 Code");
-                    if lPurchaseLineArch."Shortcut Dimension 4 Code" <> '' Then
-                        lPurchaseLineArch.VALIDATE("Shortcut Dimension 4 Code", lPurchaseLineArch."Shortcut Dimension 4 Code");
-                    if lPurchaseLineArch."Shortcut Dimension 5 Code" <> '' Then
-                        lPurchaseLineArch.VALIDATE("Shortcut Dimension 5 Code", lPurchaseLineArch."Shortcut Dimension 5 Code");
+                    if not UsarDesgloseReservasSimple() then begin
+                        if lPurchaseLineArch."Shortcut Dimension 1 Code" <> '' then
+                            lPurchaseLineArch.Validate("Shortcut Dimension 1 Code", lPurchaseLineArch."Shortcut Dimension 1 Code");
+                        if lPurchaseLineArch."Shortcut Dimension 2 Code" <> '' then
+                            lPurchaseLineArch.Validate("Shortcut Dimension 2 Code", lPurchaseLineArch."Shortcut Dimension 2 Code");
+                        if lPurchaseLineArch."Shortcut Dimension 3 Code" <> '' then
+                            lPurchaseLineArch.Validate("Shortcut Dimension 3 Code", lPurchaseLineArch."Shortcut Dimension 3 Code");
+                        if lPurchaseLineArch."Shortcut Dimension 4 Code" <> '' then
+                            lPurchaseLineArch.Validate("Shortcut Dimension 4 Code", lPurchaseLineArch."Shortcut Dimension 4 Code");
+                        if lPurchaseLineArch."Shortcut Dimension 5 Code" <> '' then
+                            lPurchaseLineArch.Validate("Shortcut Dimension 5 Code", lPurchaseLineArch."Shortcut Dimension 5 Code");
+                    end;
 
                     gCArrayDim[1] := lPurchaseLineArch."Shortcut Dimension 1 Code";
                     gCArrayDim[2] := lPurchaseLineArch."Shortcut Dimension 2 Code";
@@ -7095,10 +7104,16 @@ Codeunit 50014 ContabAlb
                     lPurchaseLineArch.MODIFY;
                 UNTIL lPurchRcptLineTMPt2.NEXT = 0;
             if lPurchHeaderArch.GET(lPurchHeaderArch."Document Type"::Order, "No.") THEN BEGIN
-                lPurchHeaderArch.CALCFIELDS(lPurchHeaderArch.Amount, lPurchHeaderArch."Amount Including VAT");
                 CALCFIELDS(Amount, "Amount Including VAT");
-                lDImporte := Amount - lPurchHeaderArch.Amount;
-                if Abs(lDImporte) > Abs(lPurchHeaderArch.Amount) Then Error(glErrorDesglose);
+                if UsarDesgloseReservasSimple() then begin
+                    lDImporte := Amount - SumaImporteArchivoCompraAlbaran("No.", false);
+                    if Abs(lDImporte) > Abs(Amount) then
+                        Error(glErrorDesglose);
+                end else begin
+                    lPurchHeaderArch.CALCFIELDS(lPurchHeaderArch.Amount, lPurchHeaderArch."Amount Including VAT");
+                    lDImporte := Amount - lPurchHeaderArch.Amount;
+                    if Abs(lDImporte) > Abs(lPurchHeaderArch.Amount) Then Error(glErrorDesglose);
+                end;
                 lPurchaseLineArch.SETRANGE("Document Type", lPurchaseLineArch."Document Type"::Order);
                 lPurchaseLineArch.SETRANGE(lPurchaseLineArch."Document No.", "No.");
                 if lPurchaseLineArch.FINDFIRST THEN BEGIN
@@ -7115,7 +7130,10 @@ Codeunit 50014 ContabAlb
                     UNTIL lPurchaseLineArch.NEXT = 0;
                     lDImporte := lDImporteOri - lDImporteNuevo;
                 END;
-                lDImporteIvaIncluido := "Amount Including VAT" - lPurchHeaderArch."Amount Including VAT";
+                if UsarDesgloseReservasSimple() then
+                    lDImporteIvaIncluido := "Amount Including VAT" - SumaImporteArchivoCompraAlbaran("No.", true)
+                else
+                    lDImporteIvaIncluido := "Amount Including VAT" - lPurchHeaderArch."Amount Including VAT";
                 lPurchRcptLineOrg.SETRANGE(lPurchRcptLineOrg."Document No.", "No.");
                 lPurchRcptLineOrg.SETRANGE(lPurchRcptLineOrg.Type, lPurchRcptLineOrg.Type::Resource);
                 if NOT lPurchRcptLineOrg.FINDFIRST THEN
@@ -7518,6 +7536,7 @@ Codeunit 50014 ContabAlb
         lCAutoDocNo: Code[20];
         ltCompany: Text[30];
         rRel: Record "Relación Grupos";
+        DesgloseSimple: Codeunit "Desglose Reservas Simple";
     Begin
 
         WITH pPurchaseRcptHdr DO BEGIN
@@ -7605,6 +7624,11 @@ Codeunit 50014 ContabAlb
                     ltCompany := CompanyName;
                 UNTIL lPurchRcptLineOrg.NEXT = 0;
 
+            if UsarDesgloseReservasSimple() then
+                DesgloseSimple.DesglosarAlbaranCompra(
+                    lPurchRcptLineTMP, lPurchRcptLineTMP2,
+                    CompanyName, "Nº Proyecto", lPurchaseHeader."Currency Code")
+            else begin
             //Recorro la tabla de lineas de factura para buscar si tiene recursos agrupadod
             lPurchRcptLineTMP.SETRANGE(lPurchRcptLineTMP."Document No.", "No.");
             liLinea := 10000;
@@ -7741,6 +7765,7 @@ Codeunit 50014 ContabAlb
                 UNTIL lPurchRcptLineTMP.NEXT = 0;
             // Ahora busco si es de producción
             Produccion(lPurchRcptLineTMP1, lPurchRcptLineTMP2, lResource, "Nº Proyecto", lbAgrupado, lPurchaseHeader."Currency Code");
+            end;
             if lPurchRcptHeader.GET("No.") THEN BEGIN
                 lPurchHeaderArchive.TransferFields(lPurchRcptHeader);
                 lPurchHeaderArchive."Document Type" := lPurchHeaderArchive."Document Type"::Order;
@@ -7834,18 +7859,26 @@ Codeunit 50014 ContabAlb
                     END;
                     if lPurchRcptLineTMP2."Gen. Prod. Posting Group" <> '' Then
                         lPurchLineArchive."Gen. Prod. Posting Group" := lPurchRcptLineTMP2."Gen. Prod. Posting Group";
-                    lPurchLineArchive.VALIDATE("Shortcut Dimension 1 Code", lPurchLineArchive."Shortcut Dimension 1 Code");
-                    lPurchLineArchive.VALIDATE("Shortcut Dimension 2 Code", lPurchLineArchive."Shortcut Dimension 2 Code");
-                    lPurchLineArchive.VALIDATE("Shortcut Dimension 3 Code", lPurchLineArchive."Shortcut Dimension 3 Code");
-                    lPurchLineArchive.VALIDATE("Shortcut Dimension 4 Code", lPurchLineArchive."Shortcut Dimension 4 Code");
-                    lPurchLineArchive.VALIDATE("Shortcut Dimension 5 Code", lPurchLineArchive."Shortcut Dimension 5 Code");
+                    if not UsarDesgloseReservasSimple() then begin
+                        lPurchLineArchive.Validate("Shortcut Dimension 1 Code", lPurchLineArchive."Shortcut Dimension 1 Code");
+                        lPurchLineArchive.Validate("Shortcut Dimension 2 Code", lPurchLineArchive."Shortcut Dimension 2 Code");
+                        lPurchLineArchive.Validate("Shortcut Dimension 3 Code", lPurchLineArchive."Shortcut Dimension 3 Code");
+                        lPurchLineArchive.Validate("Shortcut Dimension 4 Code", lPurchLineArchive."Shortcut Dimension 4 Code");
+                        lPurchLineArchive.Validate("Shortcut Dimension 5 Code", lPurchLineArchive."Shortcut Dimension 5 Code");
+                    end;
                     lPurchLineArchive.MODIFY;
                 UNTIL lPurchRcptLineTMP2.NEXT = 0;
             if lPurchHeaderArchive.GET(lPurchHeaderArchive."Document Type"::Order, "No.") THEN BEGIN
-                lPurchHeaderArchive.CALCFIELDS(lPurchHeaderArchive.Amount, lPurchHeaderArchive."Amount Including VAT");
                 CALCFIELDS(Amount, "Amount Including VAT");
-                lDImporte := Amount - lPurchHeaderArchive.Amount;
-                if Abs(lDImporte) > Abs(lPurchHeaderArchive.Amount) Then Error(glErrorDesglose);
+                if UsarDesgloseReservasSimple() then begin
+                    lDImporte := Amount - SumaImporteArchivoCompraAlbaran("No.", false);
+                    if Abs(lDImporte) > Abs(Amount) then
+                        Error(glErrorDesglose);
+                end else begin
+                    lPurchHeaderArchive.CALCFIELDS(lPurchHeaderArchive.Amount, lPurchHeaderArchive."Amount Including VAT");
+                    lDImporte := Amount - lPurchHeaderArchive.Amount;
+                    if Abs(lDImporte) > Abs(lPurchHeaderArchive.Amount) Then Error(glErrorDesglose);
+                end;
                 lPurchLineArchive.SETRANGE("Document Type", lPurchLineArchive."Document Type"::Order);
                 lPurchLineArchive.SETRANGE(lPurchLineArchive."Document No.", "No.");
                 if lPurchLineArchive.FINDFIRST THEN BEGIN
@@ -7860,7 +7893,10 @@ Codeunit 50014 ContabAlb
                     UNTIL lPurchLineArchive.NEXT = 0;
                     lDImporte := lDImporteOri - lDImporteNuevo;
                 END;
-                lDImporteIvaIncluido := "Amount Including VAT" - lPurchHeaderArchive."Amount Including VAT";
+                if UsarDesgloseReservasSimple() then
+                    lDImporteIvaIncluido := "Amount Including VAT" - SumaImporteArchivoCompraAlbaran("No.", true)
+                else
+                    lDImporteIvaIncluido := "Amount Including VAT" - lPurchHeaderArchive."Amount Including VAT";
                 lPurchRcptLineOrg.SETRANGE(lPurchRcptLineOrg."Document No.", "No.");
                 lPurchRcptLineOrg.SETRANGE(lPurchRcptLineOrg.Type, lPurchRcptLineOrg.Type::Resource);
                 if NOT lPurchRcptLineOrg.FINDFIRST THEN
@@ -9506,6 +9542,23 @@ Codeunit 50014 ContabAlb
         if not JobsSetup.Get() then
             exit(false);
         exit(JobsSetup."Asignación Prod. Automática");
+    end;
+
+    local procedure SumaImporteArchivoCompraAlbaran(pDocumentNo: Code[20]; InclIva: Boolean): Decimal
+    var
+        PurchaseLineArchive: Record "Purchase Line Archive";
+        Total: Decimal;
+    begin
+        PurchaseLineArchive.SetRange("Document Type", PurchaseLineArchive."Document Type"::Order);
+        PurchaseLineArchive.SetRange("Document No.", pDocumentNo);
+        if PurchaseLineArchive.FindSet() then
+            repeat
+                if InclIva then
+                    Total += PurchaseLineArchive."Amount Including VAT"
+                else
+                    Total += PurchaseLineArchive.Amount;
+            until PurchaseLineArchive.Next() = 0;
+        exit(Total);
     end;
 
     procedure recuperaproyecto(var lJob: Record Job; JobNo: Code[20]; lResource: Record Resource)
