@@ -4832,6 +4832,202 @@ codeunit 50002 "Gestion Proyecto"
         exit(Encontrados);
     end;
 
+    /// <summary>
+    /// Recupera en Texto Presupuesto las líneas de comentario (tipo en blanco) del pedido contrato
+    /// asociadas a la línea de proyecto indicada por el contexto/filtros del listado.
+    /// </summary>
+    /// <param name="ContextoTexto">Registro con filtros o primera fila del listado Texto Presupuesto.</param>
+    /// <returns>Número de líneas de texto insertadas.</returns>
+    procedure RecuperarTextoPresupuestoDesdeContrato(var ContextoTexto: Record "Texto Presupuesto"): Integer
+    var
+        Proyecto: Record Job;
+        LineaProyecto: Record "Job Planning Line";
+        CabContrato: Record "Sales Header";
+        LinContrato: Record "Sales Line";
+        LinPadre: Record "Sales Line";
+        TextoDestino: Record "Texto Presupuesto";
+        Recurso: Record Resource;
+        Insertadas: Integer;
+        Descripcion: Text[100];
+        NoProyecto: Code[20];
+        CodTarea: Code[20];
+        NoLineaAux: Integer;
+        HayTextoPrevio: Boolean;
+        TxtSinContrato: Label 'El proyecto %1 no tiene nº de contrato asignado.';
+        TxtSinLineaProyecto: Label 'No se ha encontrado la línea de presupuesto del proyecto.';
+        TxtSinLineaContrato: Label 'No hay línea de contrato para la línea de proyecto %1 del proyecto %2.';
+        TxtSinTextosContrato: Label 'El contrato %1 no tiene líneas de comentario bajo el recurso %2.';
+        TxtConfirmSustituir: Label 'Ya existen %1 líneas de texto ampliado. ¿Añadir desde el contrato las que falten?';
+        TxtResultado: Label 'Se han recuperado %1 líneas de texto desde el contrato %2.';
+    begin
+        if not ResolverContextoTextoPresupuesto(ContextoTexto, NoProyecto, CodTarea, NoLineaAux) then
+            Error('Abra el texto ampliado desde la línea del proyecto para indicar la línea a recuperar.');
+
+        if not LineaProyecto.Get(NoProyecto, CodTarea, NoLineaAux) then
+            Error(TxtSinLineaProyecto);
+
+        if not Proyecto.Get(NoProyecto) then
+            Error(TxtSinLineaProyecto);
+
+        if Proyecto."Nº Contrato" = '' then
+            Error(TxtSinContrato, NoProyecto);
+
+        if not CabContrato.Get(CabContrato."Document Type"::Order, Proyecto."Nº Contrato") then
+            Error(TxtSinContrato, NoProyecto);
+
+        LinPadre.Reset();
+        LinPadre.SetRange("Document Type", CabContrato."Document Type");
+        LinPadre.SetRange("Document No.", CabContrato."No.");
+        LinPadre.SetRange("Job No.", NoProyecto);
+        LinPadre.SetRange("Job Task No.", CodTarea);
+        LinPadre.SetRange("No linea proyecto", NoLineaAux);
+        if not LinPadre.FindFirst() then begin
+            LinPadre.SetRange("Job Task No.");
+            if not LinPadre.FindFirst() then
+                Error(TxtSinLineaContrato, NoLineaAux, NoProyecto);
+        end;
+
+        TextoDestino.CopyFilters(ContextoTexto);
+        TextoDestino.SetFilter("Tipo linea", '%1|%2', TextoDestino."Tipo linea"::Venta, TextoDestino."Tipo linea"::Ambos);
+        HayTextoPrevio := not TextoDestino.IsEmpty();
+        if HayTextoPrevio then
+            if not Confirm(TxtConfirmSustituir, true, TextoDestino.Count()) then
+                exit(0);
+
+        LinContrato.Reset();
+        LinContrato.SetRange("Document Type", CabContrato."Document Type");
+        LinContrato.SetRange("Document No.", CabContrato."No.");
+        LinContrato.SetFilter("Line No.", '>%1', LinPadre."Line No.");
+        if not LinContrato.FindSet() then
+            Error(TxtSinTextosContrato, CabContrato."No.", LinPadre.Description);
+
+        if LineaProyecto.Type = LineaProyecto.Type::Resource then
+            if Recurso.Get(LineaProyecto."No.") then;
+
+        repeat
+            if LinContrato.Type <> LinContrato.Type::" " then
+                break;
+
+            if LinContrato."No linea proyecto" <> 0 then
+                break;
+
+            Descripcion := CopyStr(LinContrato.Description, 1, MaxStrLen(Descripcion));
+            if Descripcion = '' then
+                continue;
+
+            if EsLineaOrdenPublicidadEnContrato(LineaProyecto, Recurso, Descripcion) then
+                continue;
+
+            if TextoPresupuestoExiste(NoProyecto, CodTarea, NoLineaAux, LineaProyecto, Descripcion) then
+                continue;
+
+            TextoDestino.Init();
+            TextoDestino."Nº proyecto" := NoProyecto;
+            TextoDestino."Cód. tarea" := CodTarea;
+            TextoDestino."Nº linea aux" := NoLineaAux;
+            TextoDestino.Tipo := LineaProyecto.Type.AsInteger();
+            TextoDestino."Nº" := LineaProyecto."No.";
+            TextoDestino."Cód. variante" := LineaProyecto."Variant Code";
+            TextoDestino."Tipo linea" := TextoDestino."Tipo linea"::Venta;
+            TextoDestino.Texto := CopyStr(Descripcion, 1, MaxStrLen(TextoDestino.Texto));
+            TextoDestino.Remarcar := LinContrato.Remarcar;
+            TextoDestino.Insert(true);
+            Insertadas += 1;
+        until LinContrato.Next() = 0;
+
+        if Insertadas = 0 then
+            Error(TxtSinTextosContrato, CabContrato."No.", LinPadre.Description);
+
+        Message(TxtResultado, Insertadas, CabContrato."No.");
+        exit(Insertadas);
+    end;
+
+    local procedure ResolverContextoTextoPresupuesto(
+        var ContextoTexto: Record "Texto Presupuesto";
+        var NoProyecto: Code[20];
+        var CodTarea: Code[20];
+        var NoLineaAux: Integer): Boolean
+    var
+        RecRef: RecordRef;
+        FieldRef: FieldRef;
+        FiltroLineaAux: Text;
+    begin
+        if ContextoTexto.FindFirst() then begin
+            NoProyecto := ContextoTexto."Nº proyecto";
+            CodTarea := ContextoTexto."Cód. tarea";
+            NoLineaAux := ContextoTexto."Nº linea aux";
+            exit(true);
+        end;
+
+        RecRef.GetTable(ContextoTexto);
+        FieldRef := RecRef.Field(1);
+        NoProyecto := FiltroComoCodigo(FieldRef.GetFilter());
+        FieldRef := RecRef.Field(4);
+        CodTarea := FiltroComoCodigo(FieldRef.GetFilter());
+        FieldRef := RecRef.Field(25);
+        FiltroLineaAux := FiltroSinComillas(FieldRef.GetFilter());
+        if FiltroLineaAux = '' then
+            exit(false);
+        if not Evaluate(NoLineaAux, FiltroLineaAux) then
+            exit(false);
+
+        exit((NoProyecto <> '') and (CodTarea <> '') and (NoLineaAux <> 0));
+    end;
+
+    local procedure FiltroComoCodigo(Filtro: Text): Code[20]
+    begin
+        if Filtro = '' then
+            exit('');
+        if StrPos(Filtro, '|') > 0 then
+            exit('');
+        exit(CopyStr(FiltroSinComillas(Filtro), 1, 20));
+    end;
+
+    local procedure FiltroSinComillas(Filtro: Text): Text
+    begin
+        exit(DelChr(Filtro, '=', ''''));
+    end;
+
+    local procedure TextoPresupuestoExiste(
+        NoProyecto: Code[20];
+        CodTarea: Code[20];
+        NoLineaAux: Integer;
+        LineaProyecto: Record "Job Planning Line";
+        Descripcion: Text[100]): Boolean
+    var
+        Texto: Record "Texto Presupuesto";
+    begin
+        Texto.SetRange("Nº proyecto", NoProyecto);
+        Texto.SetRange("Cód. tarea", CodTarea);
+        Texto.SetRange("Nº linea aux", NoLineaAux);
+        Texto.SetRange(Tipo, LineaProyecto.Type.AsInteger());
+        Texto.SetRange("Nº", LineaProyecto."No.");
+        Texto.SetRange("Cód. variante", LineaProyecto."Variant Code");
+        Texto.SetRange("Texto", Descripcion);
+        exit(not Texto.IsEmpty());
+    end;
+
+    local procedure EsLineaOrdenPublicidadEnContrato(
+        LineaProyecto: Record "Job Planning Line";
+        Recurso: Record Resource;
+        Descripcion: Text[100]): Boolean
+    begin
+        if LineaProyecto."No. Orden Publicidad" = '' then
+            exit(false);
+
+        if (Recurso."No." <> '') and (Descripcion = Recurso.Name) then
+            exit(true);
+
+        if Descripcion.StartsWith('Seccion:') then
+            exit(true);
+        if Descripcion.StartsWith('(Alto x Ancho)') then
+            exit(true);
+        if Descripcion.StartsWith('Recargo:') then
+            exit(true);
+
+        exit(false);
+    end;
+
     /* BEGIN
     {
       $001 FCL-270910. Al cambiar y adelantar fechas proyecto modifico las correspondientes a las líneas del contrato.
