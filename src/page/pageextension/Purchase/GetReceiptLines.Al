@@ -5,6 +5,11 @@ pageextension 80189 GetReceiptLines Extends "Get Receipt Lines"
 {
     layout
     {
+        modify("Document No.")
+        {
+            Style = Unfavorable;
+            StyleExpr = AlbNoContabilizado;
+        }
         addafter("Document No.")
         {
             field("Order No."; Rec."Order No.") { ApplicationArea = All; }
@@ -13,8 +18,26 @@ pageextension 80189 GetReceiptLines Extends "Get Receipt Lines"
             field("Fecha Inicial"; TraeFechaProy('I')) { ApplicationArea = All; HideValue = DocumentNoHideValue; }
             field("Fecha Final"; TraeFechaProy('F')) { ApplicationArea = All; HideValue = DocumentNoHideValue; }
             field("Importe Pedido"; ImportePedido) { ApplicationArea = All; }
+            field(Contabilizado; AlbContabilizado) { ApplicationArea = All; Caption = 'Contabilizado'; }
         }
     }
+
+    trigger OnAfterGetRecord()
+    begin
+        AlbNoContabilizado := not AlbContabilizado();
+    end;
+
+    var
+        AlbNoContabilizado: Boolean;
+
+    PROCEDURE AlbContabilizado(): Boolean;
+    var
+        PurchRcptHeader: Record "Purch. Rcpt. Header";
+    BEGIN
+        if PurchRcptHeader.GET(Rec."Document No.") THEN
+            EXIT(PurchRcptHeader.Contabilizado);
+    END;
+
     PROCEDURE FechaAlbaran(): Date;
     var
         PurchRcptHeader: Record "Purch. Rcpt. Header";

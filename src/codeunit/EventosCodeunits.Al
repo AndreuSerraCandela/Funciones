@@ -527,6 +527,36 @@ codeunit 50015 ControldeEventosCodeunits
 
     end;
 
+    // Contrapartida de amortizaciones (FA Insert G/L Account): el estándar solo traslada las dimensiones 1 y 2
+    // a los campos de acceso directo; las dimensiones 3-5 (Malla) quedan solo en Dimension Set ID.
+    // Las rellenamos aquí para que el registro reconstruya el mismo set que el del activo.
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"FA Insert G/L Account", 'OnGetBalAccAfterRestoreGenJnlLineFields', '', false, false)]
+    local procedure FAInsertGLAccOnAfterRestoreGenJnlLineFields(var ToGenJnlLine: Record "Gen. Journal Line"; FromGenJnlLine: Record "Gen. Journal Line"; var TempFAGLPostBuf: Record "FA G/L Posting Buffer")
+    var
+        GLSetup: Record "General Ledger Setup";
+        DimSetEntry: Record "Dimension Set Entry";
+    begin
+        if ToGenJnlLine."Dimension Set ID" = 0 then
+            exit;
+
+        GLSetup.Get();
+        DimSetEntry.SetRange("Dimension Set ID", ToGenJnlLine."Dimension Set ID");
+        if DimSetEntry.FindSet() then
+            repeat
+                case DimSetEntry."Dimension Code" of
+                    GLSetup."Shortcut Dimension 3 Code":
+                        if ToGenJnlLine."Shortcut Dimension 3 Code" = '' then
+                            ToGenJnlLine."Shortcut Dimension 3 Code" := DimSetEntry."Dimension Value Code";
+                    GLSetup."Shortcut Dimension 4 Code":
+                        if ToGenJnlLine."Shortcut Dimension 4 Code" = '' then
+                            ToGenJnlLine."Shortcut Dimension 4 Code" := DimSetEntry."Dimension Value Code";
+                    GLSetup."Shortcut Dimension 5 Code":
+                        if ToGenJnlLine."Shortcut Dimension 5 Code" = '' then
+                            ToGenJnlLine."Shortcut Dimension 5 Code" := DimSetEntry."Dimension Value Code";
+                end;
+            until DimSetEntry.Next() = 0;
+    end;
+
     [EventSubscriber(ObjectType::Codeunit, 12, 'OnAfterInitGLEntry', '', false, false)]
     local procedure OnAfterInitGLEntry(var GLEntry: Record "G/L Entry"; GenJournalLine: Record "Gen. Journal Line"; Amount: Decimal; AddCurrAmount: Decimal; UseAddCurrAmount: Boolean; var CurrencyFactor: Decimal)
     var

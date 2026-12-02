@@ -15,9 +15,21 @@ $appFileName = "$($appJson.publisher)_$($appJson.name)_$($appJson.version).app"
 $sourcePath = Join-Path $WorkspaceFolder $appFileName
 $destPath = Join-Path $destFolder $appFileName
 
-Write-Host "Esperando paquete $appFileName (AL: Package)..."
+$alcPattern = Join-Path $env:USERPROFILE '.cursor\extensions\ms-dynamics-smb.al-*\bin\win32\alc.exe'
+if (Test-Path $alcPattern) {
+    $alc = (Get-Item $alcPattern | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+    $packages = Join-Path $WorkspaceFolder '.alpackages'
+    Write-Host "Compilando con $alc ..."
+    & $alc /project:"$WorkspaceFolder" /packagecachepath:"$packages"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "alc.exe falló con código $LASTEXITCODE"
+        exit 1
+    }
+}
 
-# Esperar a que AL: Package genere el .app en la raíz del proyecto (máx. 5 minutos)
+Write-Host "Esperando paquete $appFileName (AL: Package si no compiló alc)..."
+
+# Esperar a que AL: Package genere el .app en la raíz del proyecto (máx. 100 s)
 $timeoutSeconds = 100
 $elapsed = 0
 while ($elapsed -lt $timeoutSeconds) {

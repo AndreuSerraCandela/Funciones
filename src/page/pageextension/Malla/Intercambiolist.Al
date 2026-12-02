@@ -1,5 +1,18 @@
-﻿pageextension 75002 Intercambiolist extends "Intercambio list"
+pageextension 75002 Intercambiolist extends "Intercambio list"
 {
+    layout
+    {
+        addlast(Detalle)
+        {
+            field(UltimaNota; UltimaNota)
+            {
+                ApplicationArea = All;
+                Caption = 'Última nota';
+                Editable = false;
+                ToolTip = 'Última nota registrada en el intercambio (Notas).';
+            }
+        }
+    }
     actions
     {
         addafter("Copiar &Datos del cliente")
@@ -166,12 +179,39 @@
             }
         }
     }
+    trigger OnAfterGetRecord()
+    var
+        RecordLink: Record "Record Link";
+        RecordLinkMgt: Codeunit "Record Link Management";
+        Texto: Text;
+        UltimaFecha: DateTime;
+        Cr: Char;
+        Lf: Char;
+    begin
+        UltimaNota := '';
+        RecordLink.SetRange("Record ID", Rec.RecordId);
+        RecordLink.SetRange(Type, RecordLink.Type::Note);
+        if RecordLink.FindSet() then
+            repeat
+                if RecordLink.Created > UltimaFecha then begin
+                    RecordLink.CalcFields(Note);
+                    Texto := RecordLinkMgt.ReadNote(RecordLink);
+                    Cr := 13;
+                    Lf := 10;
+                    Texto := ConvertStr(Texto, Format(Cr) + Format(Lf), '  ');
+                    UltimaNota := CopyStr(Texto, 1, MaxStrLen(UltimaNota));
+                    UltimaFecha := RecordLink.Created;
+                end;
+            until RecordLink.Next() = 0;
+    end;
+
+    var
+        UltimaNota: Text[250];
+
     PROCEDURE Desplegar(VAR Inter: Record Intercambio);
     VAR
         rEmpresa: Record Company;
         rEmp: Record "Company Information";
-        Customer: Record Customer;
-        Vendor: Record Vendor;
         RxE: Record "Intercambio x Empresa";
         Cli: Code[20];
         Prov: Code[20];
@@ -186,13 +226,9 @@
                     if not rEmp.get() then rEmp.Init();
                     ;
                     if rEmp."Clave Recursos" <> '' Then begin
-                        Customer.CHANGECOMPANY(rEmpresa.Name);
-                        Vendor.CHANGECOMPANY(rEmpresa.Name);
                         WITH Inter DO BEGIN
-                            Customer.SETRANGE("VAT Registration No.", "VAT Registration No.");
-                            if NOT Customer.FINDFIRST THEN Cli := '' ELSE Cli := Customer."No.";
-                            Vendor.SETRANGE("VAT Registration No.", "VAT Registration No.");
-                            if NOT Vendor.FINDFIRST THEN Prov := '' ELSE Prov := Vendor."No.";
+                            Cli := Control.ClientePorCif(rEmpresa.Name, "VAT Registration No.");
+                            Prov := Control.ProveedorPorCif(rEmpresa.Name, "VAT Registration No.");
                             if RxE.GET("No.", rEmpresa.Name) THEN RxE.DELETE;
                             RxE.INIT;
                             RxE.Empresa := rEmpresa.Name;

@@ -16,7 +16,7 @@ pageextension 80115 "PedidoCompraKuaraList" extends "Purchase order List"
             field("Factura recibida"; Rec."Factura recibida") { ApplicationArea = All; }
             field("Expected Receipt Date"; Rec."Expected Receipt Date") { ApplicationArea = All; }
             field("Order Date"; Rec."Order Date") { ApplicationArea = All; }
-            field("Nº Contrato Venta"; Rec."Nº Contrato Venta") { ApplicationArea = All; }
+            field("Nº Contrato Venta"; Rec."Nº Contrato Venta") { ApplicationArea = All; HideValue = Rec."Nº Proyecto" = ''; }
         }
 
     }

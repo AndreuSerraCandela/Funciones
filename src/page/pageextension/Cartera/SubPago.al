@@ -102,7 +102,7 @@ pageextension 80186 SubPago extends "Docs. in PO Subform"
     Begin
 
         if Rec.Type = Rec.Type::Receivable THEN BEGIN
-            if not cBank.GET(Carteradoc."Account No.", Carteradoc."Cust./Vendor Bank Acc. Code") THEN
+            if cBank.GET(Carteradoc."Account No.", Carteradoc."Cust./Vendor Bank Acc. Code") THEN
                 EXIT(cBank.IBAN);
             cBank.SetRange("Customer No.", Carteradoc."Account No.");
             if cBank.FindFirst() Then exit(cBank.IBAN);
@@ -110,7 +110,7 @@ pageextension 80186 SubPago extends "Docs. in PO Subform"
             if vBank.GET(Carteradoc."Account No.", Carteradoc."Cust./Vendor Bank Acc. Code") THEN
                 EXIT(vBank.IBAN);
             vBank.SetRange("Vendor No.", Carteradoc."Account No.");
-            if vBank.FindFirst() Then exit(cBank.IBAN);
+            if vBank.FindFirst() Then exit(vBank.IBAN);
         END;
     end;
 

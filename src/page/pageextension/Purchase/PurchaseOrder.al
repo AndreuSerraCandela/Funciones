@@ -13,7 +13,7 @@ pageextension 80114 "PedidoCompraKuara" extends "Purchase Order"
 #if not CLEAN27
             field("Buy-from Vendor Name 2"; Rec."Buy-from Vendor Name 2") { ApplicationArea = All; }
 #endif
-            field("Nº Contrato Venta"; Rec."Nº Contrato Venta") { ApplicationArea = All; }
+            field("Nº Contrato Venta"; Rec."Nº Contrato Venta") { ApplicationArea = All; HideValue = Rec."Nº Proyecto" = ''; }
             field("Descripcion proyecto"; Rec."Descripcion proyecto")
             {
                 ApplicationArea = All;
@@ -77,7 +77,7 @@ pageextension 80114 "PedidoCompraKuara" extends "Purchase Order"
             {
                 field("NProyecto"; Rec."Nº Proyecto") { ApplicationArea = All; }
                 field(TraeNombreProyecto; TraeNombreProyecto(Rec."Nº Proyecto")) { ApplicationArea = All; Caption = 'Descripción Proyecto'; }
-                field("Contrato Venta"; Rec."Nº Contrato Venta") { ApplicationArea = All; }
+                field("Contrato Venta"; Rec."Nº Contrato Venta") { ApplicationArea = All; HideValue = Rec."Nº Proyecto" = ''; }
                 field("Nombre Cliente Venta"; Rec."Nombre Cliente Venta") { ApplicationArea = All; }
                 field("Nombre 2 Cliente Venta"; Rec."Nombre 2 Cliente Venta") { ApplicationArea = All; }
                 field(PrimeraFacturaVentaCobrada; PrimeraFacturaVentaEstado(Rec."Nº Contrato Venta"))

@@ -1721,7 +1721,38 @@ codeunit 50016 ControldeEventosTables
             PurchaseLine."Shortcut Dimension 3 Code", PurchaseLine."Shortcut Dimension 4 Code", PurchaseLine."Shortcut Dimension 5 Code", PurchHeader."Dimension Set ID", DATABASE::Vendor);
         ContabAlb.UpdateGlobalDimFromDimSetID(PurchaseLine."Dimension Set ID", PurchaseLine."Shortcut Dimension 1 Code", PurchaseLine."Shortcut Dimension 2 Code",
             PurchaseLine."Shortcut Dimension 3 Code", PurchaseLine."Shortcut Dimension 4 Code", PurchaseLine."Shortcut Dimension 5 Code");
+        AplicarDimensionesRecursoOrigen(PurchaseLine);
         IsHandled := true;
+    end;
+
+    local procedure AplicarDimensionesRecursoOrigen(var PurchaseLine: Record "Purchase Line")
+    var
+        Recurso: Record Resource;
+        RecursoOrigen: Record Resource;
+    begin
+        if PurchaseLine.Type <> PurchaseLine.Type::Resource then
+            exit;
+        if PurchaseLine."No." = '' then
+            exit;
+        if not Recurso.Get(PurchaseLine."No.") then
+            exit;
+        if (Recurso."Empresa Origen" = '') or (Recurso."Empresa Origen" = CompanyName) then
+            exit;
+        if Recurso."Nº En Empresa origen" = '' then
+            exit;
+        RecursoOrigen.ChangeCompany(Recurso."Empresa Origen");
+        if not RecursoOrigen.Get(Recurso."Nº En Empresa origen") then
+            exit;
+        PurchaseLine."Shortcut Dimension 1 Code" := RecursoOrigen."Global Dimension 1 Code";
+        PurchaseLine."Shortcut Dimension 2 Code" := RecursoOrigen."Global Dimension 2 Code";
+        PurchaseLine."Shortcut Dimension 3 Code" := RecursoOrigen."Global Dimension 3 Code";
+        PurchaseLine."Shortcut Dimension 4 Code" := RecursoOrigen."Global Dimension 4 Code";
+        PurchaseLine."Shortcut Dimension 5 Code" := RecursoOrigen."Global Dimension 5 Code";
+        PurchaseLine."Dimension Set ID" :=
+            Procesos.GetDefaultDimID2(
+                PurchaseLine."Shortcut Dimension 1 Code", PurchaseLine."Shortcut Dimension 2 Code",
+                PurchaseLine."Shortcut Dimension 3 Code", PurchaseLine."Shortcut Dimension 4 Code",
+                PurchaseLine."Shortcut Dimension 5 Code", CompanyName);
     end;
 
     [EventSubscriber(ObjectType::Table, database::"Purchase Line", 'OnBeforeVerifyLineTypeForJob', '', false, false)]
@@ -2406,16 +2437,39 @@ codeunit 50016 ControldeEventosTables
 
     [EventSubscriber(ObjectType::Table, Database::"Customer Bank Account", 'OnAfterValidateEvent', 'CCC Bank Account No.', false, false)]
     local procedure ValidateCCC2(var Rec: Record "Customer Bank Account"; var xRec: Record "Customer Bank Account"; currfieldno: Integer)
+    begin
+        BuildCccCliente(Rec);
+    end;
+
+    [EventSubscriber(ObjectType::Table, Database::"Customer Bank Account", 'OnAfterValidateEvent', 'CCC Bank No.', false, false)]
+    local procedure ValidateCCCBankNo(var Rec: Record "Customer Bank Account"; var xRec: Record "Customer Bank Account"; currfieldno: Integer)
+    begin
+        BuildCccCliente(Rec);
+    end;
+
+    [EventSubscriber(ObjectType::Table, Database::"Customer Bank Account", 'OnAfterValidateEvent', 'CCC Bank Branch No.', false, false)]
+    local procedure ValidateCCCBankBranch(var Rec: Record "Customer Bank Account"; var xRec: Record "Customer Bank Account"; currfieldno: Integer)
+    begin
+        BuildCccCliente(Rec);
+    end;
+
+    [EventSubscriber(ObjectType::Table, Database::"Customer Bank Account", 'OnAfterValidateEvent', 'CCC Control Digits', false, false)]
+    local procedure ValidateCCCControlDigits(var Rec: Record "Customer Bank Account"; var xRec: Record "Customer Bank Account"; currfieldno: Integer)
+    begin
+        BuildCccCliente(Rec);
+    end;
+
+    local procedure BuildCccCliente(var Rec: Record "Customer Bank Account")
     var
         Inf: Record "Company Information";
         NombreBanco: Text;
     begin
-        Inf.GET;
-        Inf.BuildCCCC(Rec."CCC No.", rec."CCC Bank No.", rec."CCC Control Digits",
-        rec."CCC Bank Branch No.", rec."CCC Bank Account No.",
-        rec."SWIFT Code", rec.IBAN, rec."Country/Region Code", NombreBanco);
-        if rec.Name = '' then rec.Name := CopyStr(NombreBanco, 1, MaxStrLen(rec.Name));
-
+        Inf.Get();
+        Inf.BuildCCCC(Rec."CCC No.", Rec."CCC Bank No.", Rec."CCC Control Digits",
+            Rec."CCC Bank Branch No.", Rec."CCC Bank Account No.",
+            Rec."SWIFT Code", Rec.IBAN, Rec."Country/Region Code", NombreBanco);
+        if Rec.Name = '' then
+            Rec.Name := CopyStr(NombreBanco, 1, MaxStrLen(Rec.Name));
     end;
     #endregion Tabla287
     #region Tabla288
@@ -2449,18 +2503,41 @@ codeunit 50016 ControldeEventosTables
 
     [EventSubscriber(ObjectType::Table, Database::"Vendor Bank Account", 'OnAfterValidateEvent', 'CCC Bank Account No.', false, false)]
     local procedure ValidateCCCProv2(var Rec: Record "Vendor Bank Account"; var xRec: Record "Vendor Bank Account"; currfieldno: Integer)
+    begin
+        BuildCccProveedor(Rec);
+    end;
+
+    [EventSubscriber(ObjectType::Table, Database::"Vendor Bank Account", 'OnAfterValidateEvent', 'CCC Bank No.', false, false)]
+    local procedure ValidateCCCBankNoProv(var Rec: Record "Vendor Bank Account"; var xRec: Record "Vendor Bank Account"; currfieldno: Integer)
+    begin
+        BuildCccProveedor(Rec);
+    end;
+
+    [EventSubscriber(ObjectType::Table, Database::"Vendor Bank Account", 'OnAfterValidateEvent', 'CCC Bank Branch No.', false, false)]
+    local procedure ValidateCCCBankBranchProv(var Rec: Record "Vendor Bank Account"; var xRec: Record "Vendor Bank Account"; currfieldno: Integer)
+    begin
+        BuildCccProveedor(Rec);
+    end;
+
+    [EventSubscriber(ObjectType::Table, Database::"Vendor Bank Account", 'OnAfterValidateEvent', 'CCC Control Digits', false, false)]
+    local procedure ValidateCCCControlDigitsProv(var Rec: Record "Vendor Bank Account"; var xRec: Record "Vendor Bank Account"; currfieldno: Integer)
+    begin
+        BuildCccProveedor(Rec);
+    end;
+
+    local procedure BuildCccProveedor(var Rec: Record "Vendor Bank Account")
     var
         Inf: Record "Company Information";
         NombreBanco: Text;
     begin
-        Inf.GET;
-        Inf.BuildCCCC(Rec."CCC No.", rec."CCC Bank No.", rec."CCC Control Digits",
-        rec."CCC Bank Branch No.", rec."CCC Bank Account No.",
-        rec."SWIFT Code", rec.IBAN, rec."Country/Region Code", NombreBanco);
-        if rec.Name = '' then rec.Name := CopyStr(NombreBanco, 1, MaxStrLen(rec.Name));
-
+        Inf.Get();
+        Inf.BuildCCCC(Rec."CCC No.", Rec."CCC Bank No.", Rec."CCC Control Digits",
+            Rec."CCC Bank Branch No.", Rec."CCC Bank Account No.",
+            Rec."SWIFT Code", Rec.IBAN, Rec."Country/Region Code", NombreBanco);
+        if Rec.Name = '' then
+            Rec.Name := CopyStr(NombreBanco, 1, MaxStrLen(Rec.Name));
     end;
-    #endregion Tabla287
+    #endregion Tabla288
     #region Tabla1003
     [EventSubscriber(ObjectType::Table, Database::"Job Planning Line", 'OnBeforeValidateModification', '', false, false)]
     local procedure OnBeforeValidateModification(var JobPlanningLine: Record "Job Planning Line"; var IsHandled: Boolean)

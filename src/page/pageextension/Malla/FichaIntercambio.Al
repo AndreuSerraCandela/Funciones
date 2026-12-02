@@ -1,5 +1,16 @@
 pageextension 75001 FichaIntercambio extends "Ficha Intercambio"
 {
+    layout
+    {
+        addfirst(FactBoxes)
+        {
+            systempart(Notas; Notes)
+            {
+                ApplicationArea = All;
+            }
+        }
+    }
+
     actions
     {
         addfirst("Acci&ones")
@@ -14,8 +25,6 @@ pageextension 75001 FichaIntercambio extends "Ficha Intercambio"
                 VAR
                     rEmp: Record "Company Information";
                     rEmpresa: Record 2000000006;
-                    Customer: Record Customer;
-                    Vendor: Record Vendor;
                     RxE: Record "Intercambio x Empresa";
                     Cli: Code[20];
                     Prov: Code[20];
@@ -29,12 +38,8 @@ pageextension 75001 FichaIntercambio extends "Ficha Intercambio"
                                 rEmp.ChangeCompany(rEmpresa.Name);
                                 if not rEmp.Get() then rEmp.Init();
                                 if rEmp."Clave Recursos" <> '' Then begin
-                                    Customer.CHANGECOMPANY(rEmpresa.Name);
-                                    Vendor.CHANGECOMPANY(rEmpresa.Name);
-                                    Customer.SETRANGE("VAT Registration No.", Rec."VAT Registration No.");
-                                    if NOT Customer.FINDFIRST THEN Cli := '' ELSE Cli := Customer."No.";
-                                    Vendor.SETRANGE("VAT Registration No.", Rec."VAT Registration No.");
-                                    if NOT Vendor.FINDFIRST THEN Prov := '' ELSE Prov := Vendor."No.";
+                                    Cli := Control.ClientePorCif(rEmpresa.Name, Rec."VAT Registration No.");
+                                    Prov := Control.ProveedorPorCif(rEmpresa.Name, Rec."VAT Registration No.");
                                     if RxE.GET(Rec."No.", rEmpresa.Name) THEN RxE.DELETE;
                                     RxE.INIT;
                                     RxE.Empresa := rEmpresa.Name;

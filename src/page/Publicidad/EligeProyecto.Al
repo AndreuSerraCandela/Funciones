@@ -297,6 +297,17 @@ page 50046 "Elige Proyecto"
                     CurrPage.CLOSE;
                 END;
             }
+            action("Añadir desde reservas")
+            {
+                Image = Reserve;
+                ApplicationArea = ALL;
+                Caption = 'Añadir desde reservas';
+                ToolTip = 'Muestra las reservas en vigor (fecha final desde hoy), filtradas por el cliente del proyecto, para elegir directamente los recursos a asignar.';
+                trigger OnAction()
+                begin
+                    AnadirDesdeReservas();
+                end;
+            }
             action(Eliminar)
             {
                 Image = Delete;
@@ -448,5 +459,144 @@ page 50046 "Elige Proyecto"
         // admitiendo una semana de margen a cada lado.
         LineaProyecto.SetFilter("Planning Date", '<=%1', FechaHasta);
         LineaProyecto.SetFilter("Fecha Final", '>=%1', FechaDesde);
+    end;
+
+    local procedure AnadirDesdeReservas()
+    var
+        Job: Record Job;
+        Reserva: Record Reserva;
+        ReservasVigor: Page "Reservas en Vigor";
+        r1003: Record "Job Planning Line";
+        rResProduccion: Record Resource;
+        Cliente: Code[20];
+        Marcadas: Integer;
+        SinLinea: Integer;
+    begin
+        PrepararEmpresaProyectoSoloProduccion();
+        rResProduccion.Get(Rec."No.");
+        if Empresa <> COMPANYNAME then
+            rResProduccion.TestField("Nº En Empresa origen");
+
+        // Por defecto, las reservas del cliente del proyecto de producción. Con otra empresa
+        // los códigos de cliente pueden no coincidir, así que se muestran todas.
+        if Empresa = COMPANYNAME then
+            if Job.Get(Rec."Job No.") then
+                Cliente := Job."Bill-to Customer No.";
+
+        Clear(ReservasVigor);
+        ReservasVigor.Configurar(Empresa, Cliente);
+        ReservasVigor.LookupMode(true);
+        if ReservasVigor.RunModal() <> Action::LookupOK then
+            exit;
+
+        ReservasVigor.DevuelveSeleccion(Reserva);
+        if not Reserva.FindSet() then
+            Error('No hay reservas seleccionadas.');
+
+        if Empresa <> COMPANYNAME then
+            r1003.ChangeCompany(Empresa);
+        repeat
+            if Reserva."Nº linea proyecto" = 0 then
+                SinLinea += 1
+            else
+                if r1003.Get(Reserva."Nº Proyecto", Reserva."Cód. tarea", Reserva."Nº linea proyecto") then begin
+                    // La propia línea de producción no se relaciona consigo misma.
+                    if not ((r1003."Job No." = Rec."Job No.") and (r1003."Line No." = Rec."Line No.")) then
+                        if not r1003.Mark() then begin
+                            r1003.Mark(true);
+                            Marcadas += 1;
+                        end;
+                end else
+                    SinLinea += 1;
+        until Reserva.Next() = 0;
+
+        if Marcadas = 0 then
+            Error('Ninguna de las reservas seleccionadas tiene una línea de proyecto a la que asignar la producción.');
+
+        AsignarLineasMarcadas(r1003, rResProduccion);
+
+        if SinLinea > 0 then
+            Message('%1 reserva(s) seleccionada(s) no tienen línea de proyecto y no se han asignado.', SinLinea);
+        CurrPage.CLOSE;
+    end;
+
+    /// <summary>
+    /// Crea las relaciones de producción para las líneas marcadas. Misma lógica que "Añadir".
+    /// </summary>
+    local procedure AsignarLineasMarcadas(var r1003: Record "Job Planning Line"; var rRes: Record Resource)
+    var
+        r1003Otra: Record "Job Planning Line";
+        rProduOtra: Record "Produccines Relacionadas";
+    begin
+        r1003.MARKEDONLY := TRUE;
+        if r1003.FINDFIRST THEN
+            REPEAT
+                if rProdu.GET(Rec."Line No.", Rec."Job No.", r1003."Line No.", r1003."Job No.") THEN rProdu.DELETE;
+                if Empresa <> COMPANYNAME THEN begin
+                    rProduOtra.CHANGECOMPANY(Empresa);
+                    r1003Otra.SetRange("Job No.", r1003."Job No.");
+                    r1003Otra.SetRange("No.", rRes."Nº En Empresa origen");
+                    If r1003Otra.FindFirst then
+                        if rProduOtra.GET(r1003Otra."Line No.", r1003Otra."Job No.", r1003."Line No.", r1003."Job No.") THEN rProduOtra.DELETE;
+
+                end;
+                rProdu.INIT;
+                rProdu."Line No." := Rec."Line No.";
+                rProdu."Job No." := Rec."Job No.";
+                rProdu."No." := Rec."No.";
+                rProdu."Line No.2" := r1003."Line No.";
+                case Rec.Type of
+                    Rec.Type::"Activo fijo":
+                        rProdu.Type := rProdu.Type::"Activo Fijo";
+                    Rec.Type::Familia:
+                        rProdu.Type := rProdu.Type::Familia;
+                    Rec.Type::"G/L Account":
+                        rProdu.Type := rProdu.Type::Cuenta;
+                    Rec.Type::Item:
+                        rProdu.Type := rProdu.Type::Producto;
+                    Rec.Type::Resource:
+                        rProdu.Type := rProdu.Type::Recurso;
+                    Rec.Type::Text:
+                        rProdu.Type := rProdu.Type::Texto;
+                End;
+                rProdu."Job No.2" := r1003."Job No.";
+                case r1003.Type of
+                    r1003.Type::"Activo fijo":
+                        rProdu.Type2 := rProdu.Type2::"Activo Fijo";
+                    r1003.Type::Familia:
+                        rProdu.Type2 := rProdu.Type2::Familia;
+                    r1003.Type::"G/L Account":
+                        rProdu.Type2 := rProdu.Type2::Cuenta;
+                    r1003.Type::Item:
+                        rProdu.Type2 := rProdu.Type2::Producto;
+                    r1003.Type::Resource:
+                        rProdu.Type2 := rProdu.Type2::Recurso;
+                    r1003.Type::Text:
+                        rProdu.Type2 := rProdu.Type2::Texto;
+                End;
+                rProdu."Job No.2" := r1003."Job No.";
+                rProdu.Empresa := Empresa;
+                if Empresa <> COMPANYNAME THEN rRes.CHANGECOMPANY(Empresa);
+                if rRes.GET(r1003."No.") THEN
+                    if rRes.Producción THEN
+                        ERROR('Que se supone que desea hacer; Como es posible que asigne\'
+                     + 'producción a un recurso de producción, que sentido tiene !!!!!');
+                rProdu.Description := Rec.Description;
+                rProdu."Description 2" := r1003.Description;
+                rProdu."No.2" := r1003."No.";
+                rProdu.INSERT;
+                If Empresa <> COMPANYNAME THEN begin
+                    r1003Otra.SetRange("Job No.", r1003."Job No.");
+                    r1003Otra.SetRange("No.", rRes."Nº En Empresa origen");
+                    If r1003Otra.FindFirst then begin
+                        rProduOtra := rProdu;
+                        rProduOtra.ChangeCompany(Empresa);
+                        rProduOtra."Job No." := r1003Otra."Job No.";
+                        rProduOtra."Line No." := r1003Otra."Line No.";
+                        rProduOtra."No." := r1003Otra."No.";
+                        rProduOtra.Insert();
+                    end;
+                end;
+            UNTIL r1003.NEXT = 0;
     end;
 }

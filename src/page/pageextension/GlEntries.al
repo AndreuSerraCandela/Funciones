@@ -722,7 +722,7 @@ pageextension 80133 GlEntries extends "General Ledger Entries"
     Begin
 
         if Tipo = 'C' THEN BEGIN
-            if not cBank.GET(Cuenta, BancNo) THEN
+            if cBank.GET(Cuenta, BancNo) THEN
                 EXIT(cBank.IBAN);
             cBank.SetRange("Customer No.", Cuenta);
             if cBank.FindFirst() Then exit(cBank.IBAN);
@@ -730,7 +730,7 @@ pageextension 80133 GlEntries extends "General Ledger Entries"
             if vBank.GET(Cuenta, BancNo) THEN
                 EXIT(vBank.IBAN);
             vBank.SetRange("Vendor No.", Cuenta);
-            if vBank.FindFirst() Then exit(cBank.IBAN);
+            if vBank.FindFirst() Then exit(vBank.IBAN);
         END;
     end;
 

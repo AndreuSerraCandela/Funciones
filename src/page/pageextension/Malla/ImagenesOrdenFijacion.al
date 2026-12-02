@@ -67,6 +67,22 @@ pageextension 75019 ImagenesOrdenFijacion extends "Imagenes Orden fijacion"
                     InitiateUploadFile();
                 end;
             }
+            action(EditarFoto)
+            {
+                ApplicationArea = All;
+                Caption = 'Editar foto';
+                Image = Edit;
+                Scope = Repeater;
+                ToolTip = 'Dibujar lápiz, flechas o texto sobre la foto y guardarla sustituyendo la original.';
+
+                trigger OnAction()
+                begin
+                    if Rec.Url = '' then
+                        Error(SinFotoErr);
+                    Page.RunModal(Page::"Editor foto fijacion", Rec);
+                    CurrPage.Update(false);
+                end;
+            }
         }
     }
     trigger OnAfterGetCurrRecord()
@@ -132,6 +148,7 @@ pageextension 75019 ImagenesOrdenFijacion extends "Imagenes Orden fijacion"
         ImportTxt: Label 'Import';
         FileDialogTxt: Label 'Import';
         FilterTxt: Label 'Import';
+        SinFotoErr: Label 'Esta imagen no tiene foto que editar.';
 
     local procedure ImportWithFilter(var TempBlob: Codeunit "Temp Blob"; var FileName: Text)
     var

@@ -82,7 +82,7 @@ pageextension 80155 SubformCrteraPo2 extends "Docs. in Posted PO Subform"
     Begin
 
         if Rec.Type = Rec.Type::Receivable THEN BEGIN
-            if not cBank.GET(Rec."Account No.", Rec."Cust./Vendor Bank Acc. Code") THEN
+            if cBank.GET(Rec."Account No.", Rec."Cust./Vendor Bank Acc. Code") THEN
                 EXIT(cBank.IBAN);
             cBank.SetRange("Customer No.", rec."Account No.");
             if cBank.FindFirst() Then exit(cBank.IBAN);
@@ -90,7 +90,7 @@ pageextension 80155 SubformCrteraPo2 extends "Docs. in Posted PO Subform"
             if vBank.GET(Rec."Account No.", Rec."Cust./Vendor Bank Acc. Code") THEN
                 EXIT(vBank.IBAN);
             vBank.SetRange("Vendor No.", rec."Account No.");
-            if vBank.FindFirst() Then exit(cBank.IBAN);
+            if vBank.FindFirst() Then exit(vBank.IBAN);
         END;
     end;
 

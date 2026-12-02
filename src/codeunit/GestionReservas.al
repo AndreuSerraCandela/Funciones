@@ -695,15 +695,12 @@ codeunit 50000 "Gestion Reservas"
             repeat
                 if Res.Get(rLineaV."No.") then
                     if Res."Producción" Then begin
+                        // Al pasar a contrato se asigna si ya hay reservas, pero no se exige.
+                        // La falta de reservas se comprueba al crear la facturación del contrato.
                         ProduccionesRelacionadas.SetRange("Job No.", rProyV."No.");
                         ProduccionesRelacionadas.SetRange("No.", Res."No.");
-                        if not ProduccionesRelacionadas.FindFirst() Then begin
-                            Control.AsignarProduccionAutomaticaLinea(rLineaV);
-                            ProduccionesRelacionadas.SetRange("Job No.", rProyV."No.");
-                            ProduccionesRelacionadas.SetRange("No.", Res."No.");
-                            if not ProduccionesRelacionadas.FindFirst() Then
-                                ERROR('No se ha asignado producción para ' + Res."No.");
-                        end;
+                        if not ProduccionesRelacionadas.FindFirst() Then
+                            Control.AsignarProduccionAutomaticaLinea(rLineaV, false, false);
                     end;
             until rLineaV.Next() = 0;
         iVenta.Coge_Registros(rProyV, rLineaV);

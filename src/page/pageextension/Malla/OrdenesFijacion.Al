@@ -1,9 +1,109 @@
 pageextension 75009 OrdenesFijacion extends "Ficha Orden Fijacion"
 {
+    layout
+    {
+        addafter("Título Informe")
+        {
+            field(PdfAdjuntoCargado; PdfAdjuntoCargado)
+            {
+                ApplicationArea = All;
+                Caption = 'PDF adjunto cargado';
+                Editable = false;
+                ToolTip = 'Indica si se añadirá un PDF al imprimir la orden de fijación.';
+            }
+        }
+    }
+
     actions
     {
         addafter("Asignar Imagen Valla fijada a Lineas")
         {
+            action("Cargar PDF adjunto")
+            {
+                ApplicationArea = All;
+                Caption = 'Cargar PDF adjunto';
+                Image = Import;
+                ToolTip = 'Carga el PDF que se añadirá al final de la orden de fijación al imprimirla.';
+
+                trigger OnAction()
+                var
+                    FileManagement: Codeunit "File Management";
+                    PdfInStream: InStream;
+                    FileName: Text;
+                begin
+                    if not UploadIntoStream('Seleccionar PDF', '', 'Archivos PDF (*.pdf)|*.pdf', FileName, PdfInStream) then
+                        exit;
+                    if LowerCase(FileManagement.GetExtension(FileName)) <> 'pdf' then
+                        Error(SoloPdfErr);
+
+                    Clear(Rec.Image);
+                    Rec.Image.ImportStream(PdfInStream, FileName);
+                    Rec.Modify(true);
+                    PdfAdjuntoCargado := Rec.Image.HasValue();
+                    CurrPage.Update(false);
+                end;
+            }
+            action("Descargar PDF adjunto")
+            {
+                ApplicationArea = All;
+                Caption = 'Descargar PDF adjunto';
+                Image = Export;
+                ToolTip = 'Descarga el PDF adjunto de la orden de fijación.';
+
+                trigger OnAction()
+                var
+                    TempBlob: Codeunit "Temp Blob";
+                    PdfOutStream: OutStream;
+                    PdfInStream: InStream;
+                    FileName: Text;
+                begin
+                    if not Rec.Image.HasValue() then
+                        Error(SinPdfErr);
+
+                    TempBlob.CreateOutStream(PdfOutStream);
+                    Rec.Image.ExportStream(PdfOutStream);
+                    TempBlob.CreateInStream(PdfInStream);
+                    FileName := StrSubstNo('Orden_%1_adjunto.pdf', Rec."Nº Orden");
+                    DownloadFromStream(PdfInStream, '', '', 'Archivos PDF (*.pdf)|*.pdf', FileName);
+                end;
+            }
+            action("Eliminar PDF adjunto")
+            {
+                ApplicationArea = All;
+                Caption = 'Eliminar PDF adjunto';
+                Image = Delete;
+                ToolTip = 'Elimina el PDF adjunto de la orden de fijación.';
+
+                trigger OnAction()
+                begin
+                    if not Rec.Image.HasValue() then
+                        exit;
+                    if not Confirm(EliminarPdfQst, false) then
+                        exit;
+
+                    Clear(Rec.Image);
+                    Rec.Modify(true);
+                    PdfAdjuntoCargado := false;
+                    CurrPage.Update(false);
+                end;
+            }
+            action("Editar imagen recurso")
+            {
+                ApplicationArea = All;
+                Caption = 'Editar imagen del recurso';
+                Image = Edit;
+                ToolTip = 'Edita una copia de la imagen del recurso para la línea seleccionada. No modifica la imagen original del recurso.';
+
+                trigger OnAction()
+                var
+                    LineaOrden: Record "Orden fijación";
+                begin
+                    CurrPage."Lineas Orden Fijacion".Page.GetRecord(LineaOrden);
+                    LineaOrden.TestField("Nº Recurso");
+                    Page.RunModal(Page::"Editor imagen recurso orden", LineaOrden);
+                    CurrPage.Update(false);
+                end;
+            }
             action("Imprimir")
             {
                 Image = Print;
@@ -46,6 +146,7 @@ pageextension 75009 OrdenesFijacion extends "Ficha Orden Fijacion"
                         Opcion := StrMenu(TipoOrden, Opcion, 'Seleccione el tipo de tarea a crear');
                     if Opcion = 1 Then begin
                         Cab.SETRANGE("Nº Orden", Rec."Nº Orden");
+                        ImprimirPlan(Cab);
                         Report.RunModal(Report::"Etiqueta orden fijacion Vallas", true, true, Cab);
                     end;
                     if Opcion = 2 Then begin
@@ -83,6 +184,7 @@ pageextension 75009 OrdenesFijacion extends "Ficha Orden Fijacion"
                     end;
                     if Opcion = 3 Then begin
                         Cab.SETRANGE("Nº Orden", Rec."Nº Orden");
+                        ImprimirPlan(Cab);
                         Job.GET(Rec."Nº Proyecto");
                         rDet.SETRANGE("Nº Orden", Rec."Nº Orden");
                         rDet.FindFirst();
@@ -315,9 +417,122 @@ pageextension 75009 OrdenesFijacion extends "Ficha Orden Fijacion"
                     end;
                 end;
             }
+            action("Añadir desde reservas")
+            {
+                Image = Reserve;
+                ApplicationArea = All;
+                Caption = 'Añadir desde reservas';
+                ToolTip = 'Muestra las reservas en vigor (fecha final desde hoy), filtradas por el cliente de la orden, para elegir directamente los recursos a añadir.';
+
+                trigger OnAction()
+                begin
+                    AnadirDesdeReservasVigentes();
+                end;
+            }
 
 
         }
 
     }
+
+    trigger OnAfterGetCurrRecord()
+    begin
+        PdfAdjuntoCargado := Rec.Image.HasValue();
+    end;
+
+    var
+        PdfAdjuntoCargado: Boolean;
+        SoloPdfErr: Label 'Solo se puede cargar un archivo PDF.';
+        SinPdfErr: Label 'La orden no tiene ningún PDF adjunto.';
+        EliminarPdfQst: Label '¿Desea eliminar el PDF adjunto de esta orden?';
+
+    local procedure AnadirDesdeReservasVigentes()
+    var
+        CrearOrdenFijacion: Report "Crear orden fijación";
+        Job: Record Job;
+        Reserva: Record Reserva;
+        ReservaSeleccion: Record Reserva;
+        ReservasVigor: Page "Reservas en Vigor";
+        DetalleOrdenesFijacion: Record "Orden fijación";
+        Cliente: Code[20];
+        FechaI: Date;
+        FechaF: Date;
+        MismoProyecto: Boolean;
+    begin
+        // Por defecto, las reservas del cliente del proyecto de la orden.
+        if Job.Get(Rec."Nº Proyecto") then
+            Cliente := Job."Bill-to Customer No.";
+
+        Clear(ReservasVigor);
+        ReservasVigor.Configurar('', Cliente);
+        ReservasVigor.LookupMode(true);
+        if ReservasVigor.RunModal() <> Action::LookupOK then
+            exit;
+
+        ReservasVigor.DevuelveSeleccion(ReservaSeleccion);
+        if not ReservaSeleccion.FindSet() then
+            Error('No hay reservas seleccionadas.');
+
+        // El informe "Crear orden fijación" toma las reservas con Seleccionar = true.
+        // Se limpian las marcas que pudieran quedar de selecciones anteriores.
+        Reserva.SetRange(Seleccionar, true);
+        Reserva.ModifyAll(Seleccionar, false);
+        Reserva.Reset();
+        repeat
+            Reserva.Get(ReservaSeleccion."Nº Reserva");
+            Reserva.Seleccionar := true;
+            Reserva.Modify(false);
+        until ReservaSeleccion.Next() = 0;
+        Commit();
+
+        Reserva.Reset();
+        Reserva.SetRange(Seleccionar, true);
+        Reserva.FindFirst();
+        FechaI := Reserva."Fecha inicio";
+        FechaF := Reserva."Fecha fin";
+
+        // Igual que en "Añadir Otro proyecto": las reservas ocupadas se vuelven a fijar con una orden nueva.
+        Reserva.SetFilter(Estado, '%1|%2', Reserva.Estado::Ocupado, Reserva.Estado::"Ocupado fijo");
+        if not Reserva.IsEmpty() then begin
+            if not Confirm('Estas Reservas ya están en una orden de fijacion, Quiere Crear Una Nueva?') then
+                Error('No se pueden fijar reservas ocupadas');
+            MismoProyecto := true;
+            Reserva.SetRange(Estado);
+            if Reserva.FindFirst() then
+                repeat
+                    if DetalleOrdenesFijacion.Get(Reserva."Nº Reserva") then begin
+                        DetalleOrdenesFijacion.Tapar := DetalleOrdenesFijacion.Fijar;
+                        DetalleOrdenesFijacion.Refijacion := true;
+                        DetalleOrdenesFijacion.Modify();
+                    end;
+                until Reserva.Next() = 0;
+            Reserva.SetRange(Estado, Reserva.Estado::Ocupado);
+            Reserva.ModifyAll(Estado, Reserva.Estado::Reservado);
+            Reserva.SetRange(Estado, Reserva.Estado::"Ocupado fijo");
+            Reserva.ModifyAll(Estado, Reserva.Estado::"Reservado fijo");
+            Reserva.ModifyAll(Refijar, true);
+        end;
+        Reserva.SetRange(Estado);
+
+        Clear(CrearOrdenFijacion);
+        Commit();
+        CrearOrdenFijacion.SetTableView(Reserva);
+        CrearOrdenFijacion.parametros(FechaI, FechaF, '', '', Rec."Nº Orden", MismoProyecto);
+        CrearOrdenFijacion.RUNMODAL;
+        Commit();
+
+        Reserva.Reset();
+        Reserva.SetRange(Seleccionar, true);
+        Reserva.ModifyAll(Seleccionar, false);
+        CurrPage.UPDATE(false);
+    end;
+
+    local procedure ImprimirPlan(var Cab: Record "Cab Orden fijación")
+    var
+        Linea: Record "Orden fijación";
+    begin
+        if not Linea.HayEnlaces(Rec."Nº Orden") then
+            exit;
+        Report.RunModal(Report::"Plan trabajo fijación", true, true, Cab);
+    end;
 }

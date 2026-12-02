@@ -569,12 +569,20 @@ codeunit 50001 "Gestion Facturación"
 
 
     PROCEDURE Crear_Facturas(VAR rCab: Record 36; pPositivo: Boolean);
+    var
+        ControlProcesos: Codeunit ControlProcesos;
     BEGIN
         //$017 Incluyo parámetro pPositivo.
 
         if (rCab."Document Type" <> rCab."Document Type"::Order) THEN
             ERROR('Solo puede crear los borradores de facturas de los contratos de venta');
 
+        // La producción se asigna aquí, no al pasar el proyecto a contrato.
+        // Si no puede asignar, avisa y pregunta si continuar.
+        if rCab."Nº Proyecto" <> '' then
+            ControlProcesos.AsignarProduccionAutomatica(rCab."Nº Proyecto", false, true, true);
+        // Cierra la escritura de asignaciones antes de LookUpSeries (RunModal).
+        Commit();
 
         ConfVtas.GET;
         ConfVtas.TESTFIELD("Posted Invoice Nos.");
@@ -3330,16 +3338,7 @@ codeunit 50001 "Gestion Facturación"
 
                         //rLinVenta.VALIDATE("Shortcut Dimension 1 Code", );                   Cogeremos las dimensiones de la cuenta
                         //rLinVenta.VALIDATE("Shortcut Dimension 2 Code", );
-                        if PorCentajePrepago <> 0 Then
-                            rLinVenta.VALIDATE(Quantity, SalesLine.Quantity * PorCentajePrepago / 100)
-                        Else
-                            rLinVenta.VALIDATE(Quantity, SalesLine.Quantity);
-
-                        rLinVenta.VALIDATE("Unit Price", SalesLine."Unit Price");
-                        if PorCentajePrepago <> 0 Then
-                            rLinVenta.VALIDATE("Line Amount", SalesLine."Line Amount" * PorCentajePrepago / 100)
-                        Else
-                            rLinVenta.VALIDATE("Line Amount", SalesLine."Line Amount");
+                        AsignarCantidadEImportePrepago(rLinVenta, SalesLine.Quantity, SalesLine."Line Amount", PorCentajePrepago);
                         rLinVenta."Precio Compra" := SalesLine."Precio Compra";
                         rLinVenta."Gen. Bus. Posting Group" := salesLine."Gen. Bus. Posting Group";
                         rLinVenta."Gen. Prod. Posting Group" := salesLine."Gen. Prod. Posting Group";
@@ -3932,6 +3931,42 @@ codeunit 50001 "Gestion Facturación"
         Smtp.SetBodyText('Revisar el Contrato ' + Documento + ' ' + 'de la empresa ' + COMPANYNAME + '. ' + 'Se ha ' + Problema);
         Smtp.Send(true, emilesc::Default);
     END;
+
+    local procedure AsignarCantidadEImportePrepago(var DestLine: Record "Sales Line"; QtyOrigen: Decimal; ImporteOrigen: Decimal; Porcentaje: Decimal)
+    var
+        Currency: Record Currency;
+        Qty: Decimal;
+        Importe: Decimal;
+        Precio: Decimal;
+        MaxLineAmount: Decimal;
+    begin
+        Currency.InitRoundingPrecision();
+        if DestLine."Currency Code" <> '' then
+            if not Currency.Get(DestLine."Currency Code") then
+                Currency.InitRoundingPrecision();
+        if Porcentaje <> 0 then begin
+            Qty := QtyOrigen * Porcentaje / 100;
+            Importe := ImporteOrigen * Porcentaje / 100;
+        end else begin
+            Qty := QtyOrigen;
+            Importe := ImporteOrigen;
+        end;
+        Importe := Round(Importe, Currency."Amount Rounding Precision");
+        DestLine.Validate(Quantity, Qty);
+        if DestLine.Quantity = 0 then
+            exit;
+        DestLine.Validate("Line Discount %", 0);
+        Precio := Round(Importe / DestLine.Quantity, Currency."Unit-Amount Rounding Precision");
+        DestLine.Validate("Unit Price", Precio);
+        MaxLineAmount := Round(DestLine.Quantity * DestLine."Unit Price", Currency."Amount Rounding Precision");
+        if Importe > MaxLineAmount then begin
+            Precio := Round(Importe / DestLine.Quantity + Currency."Unit-Amount Rounding Precision", Currency."Unit-Amount Rounding Precision");
+            DestLine.Validate("Unit Price", Precio);
+            MaxLineAmount := Round(DestLine.Quantity * DestLine."Unit Price", Currency."Amount Rounding Precision");
+        end;
+        if (Importe <> DestLine."Line Amount") and (Importe <= MaxLineAmount) then
+            DestLine.Validate("Line Amount", Importe);
+    end;
 
     procedure LookUpSeries(var Series: Code[20]; var SerieCode: Code[20]): Text;
     begin

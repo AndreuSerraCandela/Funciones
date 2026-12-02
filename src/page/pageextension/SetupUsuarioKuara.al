@@ -48,8 +48,17 @@ pageextension 80126 "SetupUsuarioKuara" extends "User Setup"
             {
                 ApplicationArea = All;
             }
-
-
+            field(EsquemaCuentas; Rec.EsquemaCuentas)
+            {
+                ApplicationArea = All;
+                Caption = 'Esquema detalle fechas (cash-flow)';
+                ToolTip = 'Esquema de tesorería usado en Detalle fechas. Debe existir en Esquemas de cuentas.';
+            }
+            field(FiltroFechas; Rec.FiltroFechas)
+            {
+                ApplicationArea = All;
+                Caption = 'Filtro fechas detalle tesorería';
+            }
 
         }
         modify("Salespers./Purch. Code")

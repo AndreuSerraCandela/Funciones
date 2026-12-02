@@ -21,19 +21,20 @@ Report 50041 "Etiqueta fijacion Soportes"
             var
                 i: Integer;
                 rDet: Record "Orden fijación";
+                LineaImp: Record "Orden fijación";
+                Reservas: List of [Integer];
+                ReservaNo: Integer;
             begin
                 Det_Orden_fijacion.SETRANGE("Nº Orden", 0);
                 Det_Orden_fijacion.DELETEALL;
                 a := 1;
                 rDet.SetRange("Nº Orden", "Orden_fijacion"."Nº Orden");
-                If rDet.FindSet() then
-                    repeat
-                        Rellena(a, rDet, true);
-                        //if rDet.Next = 0 then break;
-
-                        a += 1;
-
-                    until rDet.Next = 0;
+                rDet.OrdenarLineas(rDet, Reservas);
+                foreach ReservaNo in Reservas do begin
+                    LineaImp.Get("Orden_fijacion"."Nº Orden", ReservaNo);
+                    Rellena(a, LineaImp, true);
+                    a += 1;
+                end;
             end;
         }
 
@@ -259,21 +260,20 @@ Report 50041 "Etiqueta fijacion Soportes"
             else
                 Tipo.ChangeCompany('');
             If not Tipo.GET(Resource1."Tipo recurso") THEN Tipo.INIT;
-            // if File.Exists(Copystr(Tipo."Ruta imagenes", 6) + '\' + Resource1."No." + '.jpg') Then Begin
-            //     InputFile.Open(Copystr(Tipo."Ruta imagenes", 6) + '\' + Resource1."No." + '.jpg');
-            //     InputFile.CreateInStream(Ins);
-            //     //Resource.CalcFields(Image);
-            //     "Det_Orden_fijacion"."Image Resource".ImportStream(ins, 'Image');
-            // end else begin
-            Base64 := Control.GetFileAsBase64(Copystr(Tipo."Ruta imagenes", 6) + '\' + Resource1."No." + '.jpg', 'http://192.168.10.226:8089');
-
-            if Base64 <> '' then begin
+            if rOrden.Image.HasValue() then begin
                 TempBlob.CreateOutStream(OutStr);
-                Base64Convert.FromBase64(base64, OutStr);
+                rOrden.Image.ExportStream(OutStr);
                 TempBlob.CreateInStream(InS);
-                "Det_Orden_fijacion"."Image Resource".ImportStream(ins, 'Image');
+                "Det_Orden_fijacion"."Image Resource".ImportStream(InS, 'Image');
+            end else begin
+                Base64 := Control.GetFileAsBase64(Copystr(Tipo."Ruta imagenes", 6) + '\' + Resource1."No." + '.jpg', 'http://192.168.10.226:8089');
+                if Base64 <> '' then begin
+                    TempBlob.CreateOutStream(OutStr);
+                    Base64Convert.FromBase64(base64, OutStr);
+                    TempBlob.CreateInStream(InS);
+                    "Det_Orden_fijacion"."Image Resource".ImportStream(InS, 'Image');
+                end;
             end;
-            //end;
             If Not Resource2.GET(rOrden."Nº Orden", rOrden."Nº Imagen") Then Resource2.init;
             If Resource2.Url <> '' Then begin
                 Base64 := Control.ToBase64StringOcr(Resource2.Url);

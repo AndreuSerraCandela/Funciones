@@ -7128,7 +7128,8 @@ Codeunit 50014 ContabAlb
                                 lDImporteNuevo += ROUND((lPurchaseLineArch."Qty. Rcd. Not Invoiced" * lPurchaseLineArch."Unit Cost (LCY)"), 0.01, '=');
                         lPurchaseLineArch.Modify();
                     UNTIL lPurchaseLineArch.NEXT = 0;
-                    lDImporte := lDImporteOri - lDImporteNuevo;
+                    if not UsarDesgloseReservasSimple() then
+                        lDImporte := lDImporteOri - lDImporteNuevo;
                 END;
                 if UsarDesgloseReservasSimple() then
                     lDImporteIvaIncluido := "Amount Including VAT" - SumaImporteArchivoCompraAlbaran("No.", true)
@@ -7891,7 +7892,8 @@ Codeunit 50014 ContabAlb
                             ELSE
                                 lDImporteNuevo += ROUND((lPurchLineArchive.Quantity * lPurchLineArchive."Unit Cost (LCY)"), 0.01, '=');
                     UNTIL lPurchLineArchive.NEXT = 0;
-                    lDImporte := lDImporteOri - lDImporteNuevo;
+                    if not UsarDesgloseReservasSimple() then
+                        lDImporte := lDImporteOri - lDImporteNuevo;
                 END;
                 if UsarDesgloseReservasSimple() then
                     lDImporteIvaIncluido := "Amount Including VAT" - SumaImporteArchivoCompraAlbaran("No.", true)

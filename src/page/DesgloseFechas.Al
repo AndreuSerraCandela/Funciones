@@ -23,7 +23,11 @@ page 50017 "Detalle fechas"
                         Rec.SetFilter("Filtro Fecha", "FiltroFecha");
                         UserSetup.Get(UserId);
                         UserSetup.FiltroFechas := FiltroFecha;
-                        UserSetup.EsquemaCuentas := Rec."Nombre Esquema";
+                        if FiltroEsquema <> '' then
+                            UserSetup.EsquemaCuentas := FiltroEsquema
+                        else
+                            if Rec."Nombre Esquema" <> '' then
+                                UserSetup.EsquemaCuentas := Rec."Nombre Esquema";
                         UserSetup.Modify();
                         FiltroFecha := Rec.GetFilter(Rec."Filtro Fecha");
                     end;
@@ -34,13 +38,15 @@ page 50017 "Detalle fechas"
                     Editable = true;
                     trigger OnValidate()
                     begin
-                        Rec."Nombre Esquema" := FiltroEsquema;
-                        if Rec.Modify() Then;
+                        if FiltroEsquema = '' then
+                            Error('Indique el nombre del esquema de tesorería (por ejemplo CASH-FLOW).');
+                        EnsureDetallePlaceholder(CopyStr(FiltroEsquema, 1, 20));
+                        Rec."Nombre Esquema" := CopyStr(FiltroEsquema, 1, MaxStrLen(Rec."Nombre Esquema"));
+                        Rec.Modify(true);
                         UserSetup.Get(UserId);
                         UserSetup.FiltroFechas := FiltroFecha;
                         UserSetup.EsquemaCuentas := FiltroEsquema;
                         UserSetup.Modify();
-
                     end;
                 }
             }
@@ -370,16 +376,14 @@ page 50017 "Detalle fechas"
     trigger OnOpenPage()
     begin
         UserSetup.Get(UserId);
+        RepairDetalleFechasUsuario();
         Rec.Reset();
         Rec.SetRange(Usuario, UserId);
-        if not Rec.FindFirst() Then begin
-            Rec.Linea := 0;
-            Rec."Nombre Esquema" := UserSetup.EsquemaCuentas;
-            if Rec.Insert() Then;
-        end;
-        if Rec.FINDFIRST THEN;
+        if Rec.FindFirst() then;
         FiltroFecha := UserSetup.FiltroFechas;
         FiltroEsquema := UserSetup.EsquemaCuentas;
+        if (FiltroEsquema = '') and (Rec."Nombre Esquema" <> '') then
+            FiltroEsquema := Rec."Nombre Esquema";
         Rec.SetFilter("Filtro Fecha", FiltroFecha);
         Rec.SETFILTER(Total, '<>%1', 0);
         CurrPage.Update(false);
@@ -413,6 +417,44 @@ page 50017 "Detalle fechas"
         if num > 1 THEN Liq.NEXT(num - 1);
         EXIT('3,' + Liq."Column Header");
     END;
+
+    local procedure RepairDetalleFechasUsuario()
+    var
+        Detalle: Record "Detalle Fechas x Usuario";
+        Esquema: Code[20];
+    begin
+        UserSetup.Get(UserId);
+        Detalle.SetRange(Usuario, UserId);
+        if UserSetup.EsquemaCuentas <> '' then begin
+            Esquema := CopyStr(UserSetup.EsquemaCuentas, 1, MaxStrLen(Esquema));
+            Detalle.SetRange("Nombre Esquema", '');
+            Detalle.ModifyAll("Nombre Esquema", Esquema, true);
+            EnsureDetallePlaceholder(Esquema);
+        end else begin
+            Detalle.SetRange(Linea, 0);
+            Detalle.SetRange(Fecha, 0D);
+            Detalle.SetRange("Nombre Esquema", '');
+            Detalle.SetRange(Total, 0);
+            Detalle.DeleteAll(true);
+        end;
+    end;
+
+    local procedure EnsureDetallePlaceholder(Esquema: Code[20])
+    var
+        Detalle: Record "Detalle Fechas x Usuario";
+    begin
+        if Esquema = '' then
+            exit;
+        Detalle.SetRange(Usuario, UserId);
+        if Detalle.IsEmpty() then begin
+            Detalle.Init();
+            Detalle.Usuario := UserId;
+            Detalle.Linea := 0;
+            Detalle.Fecha := 0D;
+            Detalle."Nombre Esquema" := Esquema;
+            Detalle.Insert(true);
+        end;
+    end;
 
     /// <summary>
     /// TextoFila2.

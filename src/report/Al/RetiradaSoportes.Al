@@ -233,7 +233,22 @@ Report 50042 "Retirada fijacion Soportes"
             else
                 Tipo.ChangeCompany('');
             If not Tipo.GET(Resource1."Tipo recurso") THEN Tipo.INIT;
-            //Primero Buscamos  si hay Documeent Attach para este recurso y proyecto
+            if rOrden.Image.HasValue() then begin
+                TempBlob.CreateOutStream(OutStr);
+                rOrden.Image.ExportStream(OutStr);
+                TempBlob.CreateInStream(InS);
+                "Det_Orden_fijacion"."Image Resource".ImportStream(InS, 'Image');
+            end else begin
+                Base64 := Control.GetFileAsBase64(Copystr(Tipo."Ruta imagenes", 6) + '\' + Resource1."No." + '.jpg', 'http://192.168.10.226:8089');
+                if Base64 <> '' then begin
+                    TempBlob.CreateOutStream(OutStr);
+                    Base64Convert.FromBase64(Base64, OutStr);
+                    TempBlob.CreateInStream(InS);
+                    "Det_Orden_fijacion"."Image Resource".ImportStream(InS, 'Image');
+                end;
+            end;
+
+            // Primero buscamos si hay una imagen de la valla fijada para este recurso.
             VallasFijadas.SetRange("Nº Imagen", rOrden."Imagen Valla Fijada");
             VallasFijadas.SetRange("Nº Orden", rOrden."Nº Orden");
             If VallasFijadas.Findlast() Then begin
@@ -242,20 +257,6 @@ Report 50042 "Retirada fijacion Soportes"
                 TempBlob.CreateInStream(InStr);
                 "Det_Orden_fijacion".Image.ImportStream(InStr, VallasFijadas.Nombre);
             end else begin
-                if File.Exists(Copystr(Tipo."Ruta imagenes", 6) + '\' + Resource1."No." + '.jpg') Then Begin
-                    InputFile.Open(Copystr(Tipo."Ruta imagenes", 6) + '\' + Resource1."No." + '.jpg');
-                    InputFile.CreateInStream(Ins);
-                    //Resource.CalcFields(Image);
-                    "Det_Orden_fijacion"."Image Resource".ImportStream(ins, 'Image');
-                end else begin
-                    Base64 := Control.GetFileAsBase64(Copystr(Tipo."Ruta imagenes", 6) + '\' + Resource1."No." + '.jpg', 'http://192.168.10.226:8089');
-                    if Base64 <> '' Then Begin
-                        TempBlob.CreateOutStream(OutStr);
-                        Base64Convert.FromBase64(base64, OutStr);
-                        TempBlob.CreateInStream(InS);
-                        "Det_Orden_fijacion"."Image Resource2".ImportStream(ins, 'Image');
-                    end;
-                end;
                 If Not Resource2.GET(rOrden."Nº Orden", rOrden."Nº Imagen") Then Resource2.init;
                 If Resource2.Url <> '' Then begin
                     Base64 := Control.ToBase64StringOcr(Resource2.Url);

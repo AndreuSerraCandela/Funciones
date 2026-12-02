@@ -32,8 +32,17 @@ pageextension 80149 ListaBancos extends "Bank Account List"
     trigger onOpenPage()
     var
         Control: Codeunit ControlProcesos;
+        EsSelectorBancoTransferencia: Boolean;
     begin
-        If Control.AccesoProibido_Empresas(CompanyName, 'RESTRINGIDO') then
+        EsSelectorBancoTransferencia := CurrPage.LookupMode();
+        if EsSelectorBancoTransferencia then
+            EsSelectorBancoTransferencia := Rec.GetFilter("Banco para Transf. Clientes") <> '';
+        if EsSelectorBancoTransferencia then
+            EsSelectorBancoTransferencia := Rec.GetRangeMin("Banco para Transf. Clientes");
+
+        If Control.AccesoProibido_Empresas(CompanyName, 'RESTRINGIDO') and
+           not EsSelectorBancoTransferencia
+        then
             Error('No tiene permisos para acceder a este punto del menú en esta empresa');
 
         Rec.SetRange(Blocked, false);
