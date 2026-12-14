@@ -1,4 +1,4 @@
-﻿/// <summary>
+/// <summary>
 /// Codeunit ControldeEventos (ID 50003).
 /// </summary>
 codeunit 50016 ControldeEventosTables
@@ -1440,27 +1440,24 @@ codeunit 50016 ControldeEventosTables
     end;
 
     PROCEDURE BorrarAlbaranes(var Rec: record "Purchase Header");
-    VAR
+    var
         r120: Record "Purch. Rcpt. Header";
         PurchaseLine: Record "Purchase Line";
-        r121: Record "Purch. Rcpt. Line";
-    BEGIN
-        r120.SETCURRENTKEY("Order No.");
-        r120.SETRANGE(r120."Order No.", Rec."No.");
-        PurchaseLine.SETRANGE(PurchaseLine."Document Type", Rec."Document Type");
-        PurchaseLine.SETRANGE(PurchaseLine."Document No.", Rec."No.");
-        PurchaseLine.SETRANGE(PurchaseLine.Type, PurchaseLine.Type::"Fixed Asset");
-        if PurchaseLine.FINDFIRST THEN EXIT;
-        r120.SETRANGE(Contabilizado, FALSE);
-        if r120.FindFirst() THEN BEGIN
-            REPEAT
-                r121.SETRANGE(r121."Document No.", r120."No.");
-                r121.DELETEALL;
-
-            UNTIL r120.NEXT = 0;
-        END;
-        r120.DELETEALL(TRUE);
-    END;
+        AlbaranesCu: Codeunit Albaranes;
+    begin
+        r120.SetCurrentKey("Order No.");
+        r120.SetRange("Order No.", Rec."No.");
+        PurchaseLine.SetRange("Document Type", Rec."Document Type");
+        PurchaseLine.SetRange("Document No.", Rec."No.");
+        PurchaseLine.SetRange(Type, PurchaseLine.Type::"Fixed Asset");
+        if PurchaseLine.FindFirst() then
+            exit;
+        r120.SetRange(Contabilizado, false);
+        if r120.FindSet() then
+            repeat
+                AlbaranesCu.BorrarAlbaranAutomatico(r120);
+            until r120.Next() = 0;
+    end;
 
     local procedure FirmaContratosEntreEmpresas(var Rec: Record "Sales Header"; Estado: Enum "Estado Contrato")
     var

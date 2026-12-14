@@ -13,7 +13,7 @@ pageextension 80133 GlEntries extends "General Ledger Entries"
         }
         addafter("Dimension Set ID")
         {
-            field("Transaction No."; Rec."Transaction No.") { ApplicationArea = All; Visible = true; }
+            // BC29: "Transaction No." ya está en General Ledger Entries.
             field(Marca; Rec.Marca) { ApplicationArea = All; Visible = true; }
             field(Eliminaciones; Rec.Eliminaciones) { ApplicationArea = All; Visible = true; }
             field(FecVto; OrdenPago) { Caption = 'Fecha Vencimiento'; ApplicationArea = All; Visible = true; }

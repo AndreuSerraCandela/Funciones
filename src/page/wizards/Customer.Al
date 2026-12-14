@@ -1,4 +1,4 @@
-﻿/// <summary>
+/// <summary>
 /// Page Laerit File Management Setup Wizard (ID 50001).
 /// </summary>
 page 50001 "Wizard Clientes"
@@ -412,18 +412,15 @@ page 50001 "Wizard Clientes"
                     begin
                         Rec."B2R Facturación electrónica" := true;
                         Rec."B2R Formato Envío" := Rec."B2R Formato Envío"::Facturae;
-
                     end;
                 }
                 field("Órgano Gestor"; Rec."B2R Cod. Receptor")
                 {
                     ApplicationArea = All;
-
                 }
                 field("Unidad Tramitadora"; Rec."B2R Cod. Pagador")
                 {
                     ApplicationArea = All;
-
                 }
 
             }

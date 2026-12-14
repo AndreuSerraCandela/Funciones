@@ -11,10 +11,7 @@ pageextension 80136 MovCli extends "Customer Ledger Entries"
             {
                 ApplicationArea = All;
             }
-            field("Transaction No."; Rec."Transaction No.")
-            {
-                ApplicationArea = All;
-            }
+            // BC29: "Transaction No." ya está en Customer Ledger Entries.
 
         }
         addafter("Bal. Account No.")

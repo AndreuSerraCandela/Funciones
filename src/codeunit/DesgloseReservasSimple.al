@@ -219,7 +219,7 @@ codeunit 50006 "Desglose Reservas Simple"
         HuboAgrupado: Boolean;
         EsProduccion: Boolean;
     begin
-        if LineaOrigen.Type <> LineaOrigen.Type::Resource then begin
+        if not EsLineaRecursoCompra(LineaOrigen) then begin
             InsertarLineaCompra(LineaOrigen, LineasResultado);
             exit;
         end;
@@ -825,6 +825,36 @@ codeunit 50006 "Desglose Reservas Simple"
         Resultado.Reset();
     end;
 
+    local procedure EsLineaRecursoCompra(Linea: Record "Purch. Inv. Line" temporary): Boolean
+    begin
+        if Linea.Type = Linea.Type::Resource then
+            exit(true);
+        // Cuenta, producto, etc. no son recurso aunque ContAlb rellene Recurso:=No.
+        if Linea.Type in [
+            Linea.Type::"G/L Account",
+            Linea.Type::Item,
+            Linea.Type::"Fixed Asset",
+            Linea.Type::"Charge (Item)"]
+        then
+            exit(false);
+        exit(Linea.Recurso <> '');
+    end;
+
+    local procedure NormalizarLineaRecursoCompra(var Linea: Record "Purch. Inv. Line" temporary)
+    begin
+        if Linea.Type = Linea.Type::Resource then
+            exit;
+        // Solo normalizar líneas "huérfanas" (Type en blanco + Recurso), típicas de reparto interempresa.
+        // No convertir G/L Account/Item a Resource: provoca CompruebaDimensionEnBlanco sobre nº de cuenta.
+        if Linea.Type <> Linea.Type::" " then
+            exit;
+        if Linea.Recurso = '' then
+            exit;
+        if Linea."No." = '' then
+            Linea."No." := Linea.Recurso;
+        Linea.Type := Linea.Type::Resource;
+    end;
+
     local procedure InsertarLineaCompra(
         Linea: Record "Purch. Inv. Line" temporary;
         var Resultado: Record "Purch. Inv. Line" temporary)
@@ -918,9 +948,15 @@ codeunit 50006 "Desglose Reservas Simple"
                 InvDestino.TransferFields(RcptLinea);
                 InvDestino."Linea de proyecto" := RcptLinea."Linea de proyecto";
                 InvDestino.Recurso := RcptLinea.Recurso;
+                NormalizarLineaRecursoCompra(InvDestino);
                 InvDestino.Quantity := RcptLinea.Quantity;
-                if InvDestino.Quantity = 0 then
-                    InvDestino.Quantity := RcptLinea."Qty. Rcd. Not Invoiced";
+                if (InvDestino.Quantity = 0) and (RcptLinea."Qty. Rcd. Not Invoiced" <> 0) then
+                    if not (RcptLinea.Type in [RcptLinea.Type::Resource, RcptLinea.Type::Item]) then
+                        InvDestino.Quantity := RcptLinea."Qty. Rcd. Not Invoiced";
+                // En albarán Amount/Line Amount son extensión (otros IDs); TransferFields no los
+                // lleva a Purch. Inv. Line (estándar). Sin esto el desglose reparte 0 € y al
+                // contabilizar se duplica el importe con la línea de redondeo.
+                CopiarImportesRcptAInv(RcptLinea, InvDestino);
                 InvDestino.Insert();
             until RcptLinea.Next() = 0;
     end;
@@ -944,8 +980,40 @@ codeunit 50006 "Desglose Reservas Simple"
                 RcptDestino."Qty. Rcd. Not Invoiced" := InvLinea.Quantity;
                 if RcptDestino.Quantity = 0 then
                     RcptDestino.Quantity := InvLinea.Quantity;
+                CopiarImportesInvARcpt(InvLinea, RcptDestino);
                 RcptDestino.Insert();
             until InvLinea.Next() = 0;
+    end;
+
+    local procedure CopiarImportesRcptAInv(
+        RcptLinea: Record "Purch. Rcpt. Line" temporary;
+        var InvDestino: Record "Purch. Inv. Line" temporary)
+    begin
+        InvDestino."Line Discount Amount" := RcptLinea."Line Discount Amount";
+        InvDestino."Line Amount" := RcptLinea."Line Amount";
+        InvDestino.Amount := RcptLinea.Amount;
+        InvDestino."Amount Including VAT" := RcptLinea."Amount Including VAT";
+        if (InvDestino.Amount = 0) and (InvDestino.Quantity <> 0) and (InvDestino."Direct Unit Cost" <> 0) then begin
+            InvDestino."Line Amount" :=
+                InvDestino.Quantity * InvDestino."Direct Unit Cost" *
+                (1 - InvDestino."Line Discount %" / 100);
+            InvDestino."Line Discount Amount" :=
+                InvDestino.Quantity * InvDestino."Direct Unit Cost" *
+                (InvDestino."Line Discount %" / 100);
+            InvDestino.Amount := InvDestino."Line Amount";
+            InvDestino."Amount Including VAT" :=
+                InvDestino."Line Amount" * (1 + InvDestino."VAT %" / 100);
+        end;
+    end;
+
+    local procedure CopiarImportesInvARcpt(
+        InvLinea: Record "Purch. Inv. Line" temporary;
+        var RcptDestino: Record "Purch. Rcpt. Line" temporary)
+    begin
+        RcptDestino."Line Discount Amount" := InvLinea."Line Discount Amount";
+        RcptDestino."Line Amount" := InvLinea."Line Amount";
+        RcptDestino.Amount := InvLinea.Amount;
+        RcptDestino."Amount Including VAT" := InvLinea."Amount Including VAT";
     end;
 
     local procedure ErrorRepartoProduccionCompra(

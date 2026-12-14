@@ -1513,6 +1513,13 @@ codeunit 50002 "Gestion Proyecto"
                         END;
                     // end;
                     UNTIL SalesLineFacOrTmp.NEXT = 0;
+                if lSalesHeaderOtraEmpresa."Nº Contrato" <> '' then
+                    if FacturaIntercompanySinLineas(rJobt."Bill-to Contact", lSalesHeaderOtraEmpresa."No.") then
+                        if NumeroFacturasVentaContrato(rJobt."Bill-to Contact", lSalesHeaderOtraEmpresa."Nº Contrato") = 1 then
+                            CopiarLineasContratoEnFacturaIntercompany(
+                              rJobt."Bill-to Contact",
+                              lSalesHeaderOtraEmpresa."Nº Contrato",
+                              lSalesHeaderOtraEmpresa."No.");
             /// 
 
 
@@ -1527,6 +1534,62 @@ codeunit 50002 "Gestion Proyecto"
                 end;
             Until SalesLineFacOrTMP.Next() = 0;
     END;
+
+    local procedure FacturaIntercompanySinLineas(Empresa: Text[30]; NoFactura: Code[20]): Boolean
+    var
+        SalesLine: Record "Sales Line";
+    begin
+        SalesLine.ChangeCompany(Empresa);
+        SalesLine.SetRange("Document Type", SalesLine."Document Type"::Invoice);
+        SalesLine.SetRange("Document No.", NoFactura);
+        exit(SalesLine.IsEmpty());
+    end;
+
+    local procedure NumeroFacturasVentaContrato(Empresa: Text[30]; NoContrato: Code[20]): Integer
+    var
+        SalesHeader: Record "Sales Header";
+        SalesInvoiceHeader: Record "Sales Invoice Header";
+        Total: Integer;
+    begin
+        SalesHeader.ChangeCompany(Empresa);
+        SalesHeader.SetRange("Document Type", SalesHeader."Document Type"::Invoice);
+        SalesHeader.SetRange("Nº Contrato", NoContrato);
+        Total += SalesHeader.Count();
+
+        SalesInvoiceHeader.ChangeCompany(Empresa);
+        SalesInvoiceHeader.SetRange("Nº Contrato", NoContrato);
+        Total += SalesInvoiceHeader.Count();
+
+        exit(Total);
+    end;
+
+    local procedure CopiarLineasContratoEnFacturaIntercompany(Empresa: Text[30]; NoContrato: Code[20]; NoFactura: Code[20])
+    var
+        ContractLine: Record "Sales Line";
+        InvoiceLine: Record "Sales Line";
+    begin
+        ContractLine.ChangeCompany(Empresa);
+        ContractLine.SetRange("Document Type", ContractLine."Document Type"::Order);
+        ContractLine.SetRange("Document No.", NoContrato);
+        if ContractLine.FindSet() then
+            repeat
+                Clear(InvoiceLine);
+                InvoiceLine.ChangeCompany(Empresa);
+                InvoiceLine.Init();
+                InvoiceLine.TransferFields(ContractLine, false);
+                InvoiceLine."Document Type" := InvoiceLine."Document Type"::Invoice;
+                InvoiceLine."Document No." := NoFactura;
+                InvoiceLine.Insert(true);
+                if InvoiceLine.Type <> InvoiceLine.Type::" " then begin
+                    InvoiceLine."Qty. to Ship" := InvoiceLine.Quantity;
+                    InvoiceLine."Qty. to Invoice" := InvoiceLine.Quantity;
+                    InvoiceLine."Outstanding Quantity" := InvoiceLine.Quantity;
+                    InvoiceLine."Quantity Shipped" := 0;
+                    InvoiceLine."Shipped Not Invoiced" := 0;
+                    InvoiceLine.Modify(true);
+                end;
+            until ContractLine.Next() = 0;
+    end;
 
 
     procedure CreaFacturaCompraEliminada(var Factura: Record "Sales Header")

@@ -102,32 +102,60 @@ codeunit 50012 Albaranes
         lPurchRcptHdr.MODIFY;
     END;
 
+    /// <summary>
+    /// Borra albarán de compra desde la UI; aplica el control estándar de fechas de borrado de BC.
+    /// </summary>
     internal procedure BorrarAlbaran(pRec: Record "Purch. Rcpt. Header")
-    Var
+    begin
+        BorrarAlbaranCompra(pRec, false);
+    end;
+
+    /// <summary>
+    /// Borrado tras fallo al lanzar pedido: misma lógica que BorrarAlbaran pero sin OnDelete estándar
+    /// (evita bloqueo por «Permitir eliminar documentos anteriores a» en documentos ya registrados).
+    /// </summary>
+    internal procedure BorrarAlbaranAutomatico(pRec: Record "Purch. Rcpt. Header")
+    begin
+        BorrarAlbaranCompra(pRec, true);
+    end;
+
+    local procedure BorrarAlbaranCompra(var pRec: Record "Purch. Rcpt. Header"; OmitirControlFechaBorrado: Boolean)
+    var
         lPurchRcptline: Record "Purch. Rcpt. line";
-        lGlEntry: Record "G/L Entry";
         lcContabAlb: Codeunit ContabAlb;
         lPurchline: Record "Purchase line";
         lcCalculo: Record "Calculo Albaranes";
-    BEGIN
-        lPurchRcptline.SETRANGE(lPurchRcptline."Document No.", pRec."No.");
-        if pRec.Contabilizado THEN ERROR(glcontabilizado);
-        if lPurchRcptline.FINDFIRST THEN
-            REPEAT
-                CLEAR(lcContabAlb);
-                if (lPurchRcptline.Quantity <> 0) THEN BEGIN
-                    if lPurchline.GET(lPurchline."Document Type"::Order, lPurchRcptline."Order No.", lPurchRcptline."Order line No.") THEN
+        PurchCommentLine: Record "Purch. Comment Line";
+    begin
+        lPurchRcptline.SetRange("Document No.", pRec."No.");
+        if pRec.Contabilizado then
+            Error(glcontabilizado);
+        if lPurchRcptline.FindFirst() then
+            repeat
+                Clear(lcContabAlb);
+                if lPurchRcptline.Quantity <> 0 then
+                    if lPurchline.Get(lPurchline."Document Type"::Order, lPurchRcptline."Order No.", lPurchRcptline."Order Line No.") then
                         lcContabAlb.UpdatePurchline2(lPurchline, lPurchRcptline.Quantity, lPurchRcptline."Quantity (Base)");
-                END;
-            UNTIL lPurchRcptline.NEXT = 0;
-        lPurchRcptline.SETRANGE(lPurchRcptline."line No.");
-        lPurchRcptline.SETFILTER(lPurchRcptline."Quantity Invoiced", '<>%1', 0);
-        if lPurchRcptline.FINDFIRST THEN error(glFacturado);
-        lPurchRcptline.SETRANGE(lPurchRcptline."Quantity Invoiced");
-        lPurchRcptline.DELETEALL;
-        pRec.DELETE;
-        if lcCalculo.Get(pRec."No.") Then lcCalculo.Delete;
-    END;
+            until lPurchRcptline.Next() = 0;
+        lPurchRcptline.SetRange("Line No.");
+        lPurchRcptline.SetFilter("Quantity Invoiced", '<>%1', 0);
+        if lPurchRcptline.FindFirst() then
+            Error(glFacturado);
+        lPurchRcptline.SetRange("Quantity Invoiced");
+        lPurchRcptline.DeleteAll();
+
+        if OmitirControlFechaBorrado then begin
+            PurchCommentLine.SetRange("Document Type", PurchCommentLine."Document Type"::Receipt);
+            PurchCommentLine.SetRange("No.", pRec."No.");
+            if not PurchCommentLine.IsEmpty() then
+                PurchCommentLine.DeleteAll();
+            pRec.Delete(false);
+        end else
+            pRec.Delete();
+
+        if lcCalculo.Get(pRec."No.") then
+            lcCalculo.Delete();
+    end;
 
     internal procedure BorrarDevolucion(pRec: Record "Return Shipment Header")
     Var

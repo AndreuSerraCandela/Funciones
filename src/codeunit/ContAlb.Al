@@ -1091,11 +1091,13 @@ Codeunit 50014 ContabAlb
     Procedure CompruebaErrorRedondeo(pImporte: Decimal)
     Var
         lGenLedgerSetup: Record "General Ledger Setup";
+        RedondeoAlbaranErr: Label 'Imposible desglosar, contacte con informática (diferencia %1). Revise líneas del albarán sin cantidad de intentos de desglose anteriores.';
     Begin
         lGenLedgerSetup.GET;
         if lGenLedgerSetup."No Comprobar Redondeo" then exit;
         if pImporte <> 0 then
-            if ABS(pImporte) > 1000 Then Error('Imposible desglosar, contacte con informática');
+            if ABS(pImporte) > 1000 Then
+                Error(RedondeoAlbaranErr, pImporte);
 
     End;
 
@@ -6724,15 +6726,25 @@ Codeunit 50014 ContabAlb
             lPurchRcptLineOrg.SETRANGE(lPurchRcptLineOrg."Document No.", "No.");
             if lPurchRcptLineOrg.FINDFIRST THEN
                 REPEAT
-                    lPurchRcptLineOrg."Line Amount" := lPurchRcptLineOrg.Quantity * lPurchRcptLineOrg."Direct Unit Cost" * (1 - lPurchRcptLineOrg."Line Discount %" / 100);
+                    if not LineaAlbaranCompraParaDesglose(lPurchRcptLineOrg) then;
+                    if LineaAlbaranCompraParaDesglose(lPurchRcptLineOrg) then begin
+                    lPurchRcptLineOrg."Line Amount" :=
+                        CantidadBaseLineaAlbaranCompra(lPurchRcptLineOrg) * lPurchRcptLineOrg."Direct Unit Cost" *
+                        (1 - lPurchRcptLineOrg."Line Discount %" / 100);
                     lPurchRcptLineOrg.Amount := lPurchRcptLineOrg."Line Amount";
                     lPurchRcptLineOrg."Amount Including VAT" := lPurchRcptLineOrg."Line Amount" * (1 + lPurchRcptLineOrg."VAT %" / 100);
-                    lPurchRcptLineOrg."Line Discount Amount" := lPurchRcptLineOrg.Quantity * lPurchRcptLineOrg."Direct Unit Cost" * (lPurchRcptLineOrg."Line Discount %" / 100);
+                    lPurchRcptLineOrg."Line Discount Amount" :=
+                        CantidadBaseLineaAlbaranCompra(lPurchRcptLineOrg) * lPurchRcptLineOrg."Direct Unit Cost" *
+                        (lPurchRcptLineOrg."Line Discount %" / 100);
                     if lPurchRcptLineOrg."Job No." = '' THEN lPurchRcptLineOrg."Job No." := pPurchaseRcptHdr."Nº Proyecto";
-                    if lPurchRcptLineOrg."No." = '' THEN lPurchRcptLineOrg.Type := lPurchRcptLineOrg.Type::" ";
+                    // No vaciar Type si el nº de recurso está en Recurso (p. ej. tras reparto interempresa).
+                    if (lPurchRcptLineOrg."No." = '') and (lPurchRcptLineOrg.Recurso = '') then
+                        lPurchRcptLineOrg.Type := lPurchRcptLineOrg.Type::" ";
                     lPurchRcptLineOrg.MODIFY;
                     lPurchRcptLineTMP := lPurchRcptLineOrg;
-                    lPurchRcptLineTMP.Recurso := lPurchRcptLineOrg."No.";
+                    // Solo rellenar Recurso con No. en líneas de recurso (no en cuenta G/L).
+                    if lPurchRcptLineOrg.Type = lPurchRcptLineOrg.Type::Resource then
+                        lPurchRcptLineTMP.Recurso := lPurchRcptLineOrg."No.";
                     if (lPurchRcptLineOrg.Type = lPurchRcptLineOrg.Type::Resource)
                     OR (lPurchRcptLineOrg.Recurso <> '')
                     THEN BEGIN
@@ -6744,8 +6756,10 @@ Codeunit 50014 ContabAlb
                             lPurchRcptLineOrg."No." := lPurchRcptLineOrg.Recurso;
                             lPurchRcptLineOrg.Recurso := lPurchRcptLineTMP.Recurso;
                         END else begin
-                            lPurchRcptLineTMP.Recurso := lPurchRcptLineOrg."No.";
-                            lPurchRcptLineOrg.Recurso := lPurchRcptLineTMP.Recurso;
+                            if lPurchRcptLineOrg.Type = lPurchRcptLineOrg.Type::Resource then begin
+                                lPurchRcptLineTMP.Recurso := lPurchRcptLineOrg."No.";
+                                lPurchRcptLineOrg.Recurso := lPurchRcptLineTMP.Recurso;
+                            end;
                         end;
                         if lResource.GET(lPurchRcptLineOrg."No.") THEN BEGIN
                             lDefDim.SetRange("Table ID", Database::Resource);
@@ -6818,7 +6832,8 @@ Codeunit 50014 ContabAlb
                                 end;
                         END;
                     END;
-                    lPurchRcptLineTMP.Recurso := lPurchRcptLineTMP."No.";
+                    if lPurchRcptLineTMP.Type = lPurchRcptLineTMP.Type::Resource then
+                        lPurchRcptLineTMP.Recurso := lPurchRcptLineTMP."No.";
                     if lPurchaseHeader.GET(lPurchaseHeader."Document Type"::Order, pPurchaseRcptHdr."Order No.") THEN BEGIN
                         if lPurchRcptLineTMP."Fecha inicial recurso" = 0D THEN lPurchRcptLineTMP."Fecha inicial recurso" := lPurchaseHeader."Fecha inicial proyecto";
                         if lPurchRcptLineTMP."Fecha Final recurso" = 0D THEN lPurchRcptLineTMP."Fecha Final recurso" := lPurchaseHeader."Fecha Fin proyecto";
@@ -6829,6 +6844,7 @@ Codeunit 50014 ContabAlb
                     lResource.CHANGECOMPANY(COMPANYNAME);
                     If Not lResource.Get(lPurchRcptLineOrg."No.") Then lResource.Init;
                     gRecursoAgrupado := lResource."Recurso Agrupado";
+                    end;
                 UNTIL lPurchRcptLineOrg.NEXT = 0;
 
             if UsarDesgloseReservasSimple() then
@@ -7106,7 +7122,7 @@ Codeunit 50014 ContabAlb
             if lPurchHeaderArch.GET(lPurchHeaderArch."Document Type"::Order, "No.") THEN BEGIN
                 CALCFIELDS(Amount, "Amount Including VAT");
                 if UsarDesgloseReservasSimple() then begin
-                    lDImporte := Amount - SumaImporteArchivoCompraAlbaran("No.", false);
+                    lDImporte := Amount - SumaDesgloseArchivoCompraAlbaran("No.", lPurchRcptLineTMPt2, false);
                     if Abs(lDImporte) > Abs(Amount) then
                         Error(glErrorDesglose);
                 end else begin
@@ -7132,14 +7148,10 @@ Codeunit 50014 ContabAlb
                         lDImporte := lDImporteOri - lDImporteNuevo;
                 END;
                 if UsarDesgloseReservasSimple() then
-                    lDImporteIvaIncluido := "Amount Including VAT" - SumaImporteArchivoCompraAlbaran("No.", true)
+                    lDImporteIvaIncluido := "Amount Including VAT" - SumaDesgloseArchivoCompraAlbaran("No.", lPurchRcptLineTMPt2, true)
                 else
                     lDImporteIvaIncluido := "Amount Including VAT" - lPurchHeaderArch."Amount Including VAT";
-                lPurchRcptLineOrg.SETRANGE(lPurchRcptLineOrg."Document No.", "No.");
-                lPurchRcptLineOrg.SETRANGE(lPurchRcptLineOrg.Type, lPurchRcptLineOrg.Type::Resource);
-                if NOT lPurchRcptLineOrg.FINDFIRST THEN
-                    lPurchRcptLineOrg.SETFILTER(lPurchRcptLineOrg.Type, '<>%1', lPurchRcptLineOrg.Type::" ");
-                if lPurchRcptLineOrg.FINDFIRST THEN BEGIN
+                if PrimeraLineaAlbaranCompraConCantidad(lPurchRcptLineOrg, "No.") then begin
                     if (lDImporte <> 0) OR (lDImporteIvaIncluido <> 0) THEN BEGIN
                         lPurchaseLineArch.SETRANGE("Document Type", lPurchaseLineArch."Document Type"::Order);
                         lPurchaseLineArch.SETRANGE(lPurchaseLineArch."Document No.", "No.");
@@ -7557,12 +7569,20 @@ Codeunit 50014 ContabAlb
             lPurchRcptLineOrg.SETRANGE(lPurchRcptLineOrg."Document No.", "No.");
             if lPurchRcptLineOrg.FINDFIRST THEN
                 REPEAT
-                    lPurchRcptLineOrg."Line Amount" := lPurchRcptLineOrg.Quantity * lPurchRcptLineOrg."Direct Unit Cost" * (1 - lPurchRcptLineOrg."Line Discount %" / 100);
+                    if not LineaAlbaranCompraParaDesglose(lPurchRcptLineOrg) then;
+                    if LineaAlbaranCompraParaDesglose(lPurchRcptLineOrg) then begin
+                    lPurchRcptLineOrg."Line Amount" :=
+                        CantidadBaseLineaAlbaranCompra(lPurchRcptLineOrg) * lPurchRcptLineOrg."Direct Unit Cost" *
+                        (1 - lPurchRcptLineOrg."Line Discount %" / 100);
                     lPurchRcptLineOrg.Amount := lPurchRcptLineOrg."Line Amount";
                     lPurchRcptLineOrg."Amount Including VAT" := lPurchRcptLineOrg."Line Amount" * (1 + lPurchRcptLineOrg."VAT %" / 100);
-                    lPurchRcptLineOrg."Line Discount Amount" := lPurchRcptLineOrg.Quantity * lPurchRcptLineOrg."Direct Unit Cost" * (lPurchRcptLineOrg."Line Discount %" / 100);
+                    lPurchRcptLineOrg."Line Discount Amount" :=
+                        CantidadBaseLineaAlbaranCompra(lPurchRcptLineOrg) * lPurchRcptLineOrg."Direct Unit Cost" *
+                        (lPurchRcptLineOrg."Line Discount %" / 100);
                     if lPurchRcptLineOrg."Job No." = '' THEN lPurchRcptLineOrg."Job No." := pPurchaseRcptHdr."Nº Proyecto";
-                    if lPurchRcptLineOrg."No." = '' THEN lPurchRcptLineOrg.Type := lPurchRcptLineOrg.Type::" ";
+                    // No vaciar Type si el nº de recurso está en Recurso (p. ej. tras reparto interempresa).
+                    if (lPurchRcptLineOrg."No." = '') and (lPurchRcptLineOrg.Recurso = '') then
+                        lPurchRcptLineOrg.Type := lPurchRcptLineOrg.Type::" ";
                     lPurchRcptLineOrg.MODIFY;
                     lPurchRcptLineTMP := lPurchRcptLineOrg;
                     if (lPurchRcptLineOrg.Type = lPurchRcptLineOrg.Type::Resource) OR (lPurchRcptLineOrg.Recurso <> '') THEN BEGIN
@@ -7612,7 +7632,8 @@ Codeunit 50014 ContabAlb
                                 end;
                         END;
                     END;
-                    lPurchRcptLineTMP.Recurso := lPurchRcptLineTMP."No.";
+                    if lPurchRcptLineTMP.Type = lPurchRcptLineTMP.Type::Resource then
+                        lPurchRcptLineTMP.Recurso := lPurchRcptLineTMP."No.";
                     if lPurchaseHeader.GET(lPurchaseHeader."Document Type"::Order, pPurchaseRcptHdr."Order No.") THEN BEGIN
                         if lPurchRcptLineTMP."Fecha inicial recurso" = 0D THEN lPurchRcptLineTMP."Fecha inicial recurso" := lPurchaseHeader."Fecha inicial proyecto";
                         if lPurchRcptLineTMP."Fecha Final recurso" = 0D THEN lPurchRcptLineTMP."Fecha Final recurso" := lPurchaseHeader."Fecha Fin proyecto";
@@ -7623,6 +7644,7 @@ Codeunit 50014 ContabAlb
                     lResource.CHANGECOMPANY(COMPANYNAME);
                     gRecursoAgrupado := lResource."Recurso Agrupado";
                     ltCompany := CompanyName;
+                    end;
                 UNTIL lPurchRcptLineOrg.NEXT = 0;
 
             if UsarDesgloseReservasSimple() then
@@ -7872,7 +7894,7 @@ Codeunit 50014 ContabAlb
             if lPurchHeaderArchive.GET(lPurchHeaderArchive."Document Type"::Order, "No.") THEN BEGIN
                 CALCFIELDS(Amount, "Amount Including VAT");
                 if UsarDesgloseReservasSimple() then begin
-                    lDImporte := Amount - SumaImporteArchivoCompraAlbaran("No.", false);
+                    lDImporte := Amount - SumaDesgloseArchivoCompraAlbaran("No.", lPurchRcptLineTMP2, false);
                     if Abs(lDImporte) > Abs(Amount) then
                         Error(glErrorDesglose);
                 end else begin
@@ -7896,14 +7918,10 @@ Codeunit 50014 ContabAlb
                         lDImporte := lDImporteOri - lDImporteNuevo;
                 END;
                 if UsarDesgloseReservasSimple() then
-                    lDImporteIvaIncluido := "Amount Including VAT" - SumaImporteArchivoCompraAlbaran("No.", true)
+                    lDImporteIvaIncluido := "Amount Including VAT" - SumaDesgloseArchivoCompraAlbaran("No.", lPurchRcptLineTMP2, true)
                 else
                     lDImporteIvaIncluido := "Amount Including VAT" - lPurchHeaderArchive."Amount Including VAT";
-                lPurchRcptLineOrg.SETRANGE(lPurchRcptLineOrg."Document No.", "No.");
-                lPurchRcptLineOrg.SETRANGE(lPurchRcptLineOrg.Type, lPurchRcptLineOrg.Type::Resource);
-                if NOT lPurchRcptLineOrg.FINDFIRST THEN
-                    lPurchRcptLineOrg.SETFILTER(lPurchRcptLineOrg.Type, '<>%1', lPurchRcptLineOrg.Type::" ");
-                if lPurchRcptLineOrg.FINDFIRST THEN BEGIN
+                if PrimeraLineaAlbaranCompraConCantidad(lPurchRcptLineOrg, "No.") then begin
                     if (lDImporte <> 0) OR (lDImporteIvaIncluido <> 0) THEN BEGIN
                         lPurchLineArchive.SETRANGE("Document Type", lPurchLineArchive."Document Type"::Order);
                         lPurchLineArchive.SETRANGE(lPurchLineArchive."Document No.", "No.");
@@ -9561,6 +9579,81 @@ Codeunit 50014 ContabAlb
                     Total += PurchaseLineArchive.Amount;
             until PurchaseLineArchive.Next() = 0;
         exit(Total);
+    end;
+
+    local procedure SumaImporteBufferCompraAlbaran(var PurchRcptLineTMP: Record "Purch. Rcpt. Line" temporary; InclIva: Boolean): Decimal
+    var
+        Linea: Record "Purch. Rcpt. Line" temporary;
+        Total: Decimal;
+    begin
+        Linea.Copy(PurchRcptLineTMP, true);
+        Linea.Reset();
+        if Linea.FindSet() then
+            repeat
+                if InclIva then
+                    Total += Linea."Amount Including VAT"
+                else
+                    Total += Linea.Amount;
+            until Linea.Next() = 0;
+        exit(Total);
+    end;
+
+    local procedure SumaDesgloseArchivoCompraAlbaran(pDocumentNo: Code[20]; var PurchRcptLineTMP: Record "Purch. Rcpt. Line" temporary; InclIva: Boolean): Decimal
+    var
+        Total: Decimal;
+    begin
+        Total := SumaImporteArchivoCompraAlbaran(pDocumentNo, InclIva);
+        if Total <> 0 then
+            exit(Total);
+        exit(SumaImporteBufferCompraAlbaran(PurchRcptLineTMP, InclIva));
+    end;
+
+    local procedure CantidadBaseLineaAlbaranCompra(PurchRcptLine: Record "Purch. Rcpt. Line"): Decimal
+    begin
+        if PurchRcptLine.Quantity <> 0 then
+            exit(PurchRcptLine.Quantity);
+        exit(PurchRcptLine."Qty. Rcd. Not Invoiced");
+    end;
+
+    local procedure NoLineaAlbaranCompra(PurchRcptLine: Record "Purch. Rcpt. Line"): Code[20]
+    begin
+        if PurchRcptLine."No." <> '' then
+            exit(PurchRcptLine."No.");
+        exit(PurchRcptLine.Recurso);
+    end;
+
+    local procedure LineaEsRecursoOItemAlbaran(PurchRcptLine: Record "Purch. Rcpt. Line"): Boolean
+    begin
+        if PurchRcptLine.Type in [PurchRcptLine.Type::Resource, PurchRcptLine.Type::Item] then
+            exit(true);
+        if PurchRcptLine.Type in [
+            PurchRcptLine.Type::"G/L Account",
+            PurchRcptLine.Type::"Fixed Asset",
+            PurchRcptLine.Type::"Charge (Item)"]
+        then
+            exit(false);
+        exit(PurchRcptLine.Recurso <> '');
+    end;
+
+    local procedure LineaAlbaranCompraParaDesglose(PurchRcptLine: Record "Purch. Rcpt. Line"): Boolean
+    begin
+        if NoLineaAlbaranCompra(PurchRcptLine) = '' then
+            exit(false);
+        if LineaEsRecursoOItemAlbaran(PurchRcptLine) then
+            exit(PurchRcptLine.Quantity <> 0);
+        exit(CantidadBaseLineaAlbaranCompra(PurchRcptLine) <> 0);
+    end;
+
+    local procedure PrimeraLineaAlbaranCompraConCantidad(var PurchRcptLine: Record "Purch. Rcpt. Line"; DocumentNo: Code[20]): Boolean
+    begin
+        PurchRcptLine.Reset();
+        PurchRcptLine.SetRange("Document No.", DocumentNo);
+        PurchRcptLine.SetFilter(Quantity, '<>%1', 0);
+        if PurchRcptLine.FindFirst() then
+            exit(true);
+        PurchRcptLine.SetRange(Quantity);
+        PurchRcptLine.SetFilter(Type, '<>%1', PurchRcptLine.Type::" ");
+        exit(PurchRcptLine.FindFirst());
     end;
 
     procedure recuperaproyecto(var lJob: Record Job; JobNo: Code[20]; lResource: Record Resource)

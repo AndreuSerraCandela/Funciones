@@ -44,20 +44,20 @@ codeunit 50003 ControldeEventos
                 Texto := V.GetStatusDocumentTxt(SalesInvoice."B2r ID", SalesInvoice."No.", true);
             until SalesInvoice.Next() = 0;
         Commit();
-        // SalesInvoice.SetFilter("B2R id", '<>%1', '');
-        // SalesInvoice.SetRange("B2R FACe ID", '<>%1', '');
-        // SalesInvoice.SetRange("B2R FACe ID 2", '');
-        // if SalesInvoice.FindSet() then
-        //     repeat
-        //         SalesInvoice."B2R FACE ID 2" := SalesInvoice."B2R FACE ID";
-        //         SalesInvoice.Modify();
-        //     until SalesInvoice.Next() = 0;
-        // SalesInvoice.SetRange("B2R FACE ID");
-        // if SalesInvoice.FindFirst() then
-        //     repeat
-        //         Texto := V.GetStatusDocumentTxt(SalesInvoice."B2r ID", SalesInvoice."No.", true);
-        //     until SalesInvoice.Next() = 0;
-        // Commit();
+        SalesInvoice.SetFilter("B2R id", '<>%1', '');
+        SalesInvoice.SetRange("B2R FACe ID", '<>%1', '');
+        SalesInvoice.SetRange("B2R FACe ID 2", '');
+        if SalesInvoice.FindSet() then
+            repeat
+                SalesInvoice."B2R FACE ID 2" := SalesInvoice."B2R FACE ID";
+                SalesInvoice.Modify();
+            until SalesInvoice.Next() = 0;
+        SalesInvoice.SetRange("B2R FACE ID");
+        if SalesInvoice.FindFirst() then
+            repeat
+                Texto := V.GetStatusDocumentTxt(SalesInvoice."B2r ID", SalesInvoice."No.", true);
+            until SalesInvoice.Next() = 0;
+        Commit();
 
     end;
     #region EventSubscriber
