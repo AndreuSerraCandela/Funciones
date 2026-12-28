@@ -9,6 +9,14 @@ pageextension 80114 "PedidoCompraKuara" extends "Purchase Order"
         {
 
             field("Nº Proyecto"; Rec."Nº Proyecto") { ApplicationArea = All; }
+            field(SaldoIntercambio; SaldoIntercambioPedido)
+            {
+                ApplicationArea = All;
+                Caption = 'Saldo intercambio';
+                Editable = false;
+                AutoFormatType = 1;
+                ToolTip = 'Saldo del intercambio del proveedor, el mismo que muestra el resumen. Si no hay intercambio, muestra 0.';
+            }
             field("Factura recibida"; Rec."Factura recibida") { ApplicationArea = All; }
 #if not CLEAN27
             field("Buy-from Vendor Name 2"; Rec."Buy-from Vendor Name 2") { ApplicationArea = All; }
@@ -124,6 +132,15 @@ pageextension 80114 "PedidoCompraKuara" extends "Purchase Order"
         //         ApplicationArea = All;
         //     }
         // }
+        addafter(IncomingDocAttachFactBox)
+        {
+            part(SaldoIntercambioFactBox; "Saldo Intercambio Pedido")
+            {
+                ApplicationArea = All;
+                Caption = 'Saldo intercambio';
+                SubPageLink = "Document Type" = field("Document Type"), "No." = field("No.");
+            }
+        }
     }
     actions
     {
@@ -270,6 +287,18 @@ pageextension 80114 "PedidoCompraKuara" extends "Purchase Order"
         {
             group("Acciones Pedido")
             {
+                action(ResponderCorreoPedido)
+                {
+                    ApplicationArea = All;
+                    Caption = 'Responder correo del pedido';
+                    Image = SendTo;
+                    ToolTip = 'Abre una respuesta al correo enviado de este pedido, con el escenario Pedido compra.';
+
+                    trigger OnAction()
+                    begin
+                        ResponderCorreoPedido();
+                    end;
+                }
                 action("&Ver orden publicidad")
                 {
                     ApplicationArea = All;
@@ -431,8 +460,19 @@ pageextension 80114 "PedidoCompraKuara" extends "Purchase Order"
     }
 
 
+    trigger OnAfterGetRecord()
+    begin
+        SaldoIntercambioPedido := CalcularSaldoIntercambioPedido(Rec."Buy-from Vendor No.");
+    end;
+
+    trigger OnAfterGetCurrRecord()
+    begin
+        SaldoIntercambioPedido := CalcularSaldoIntercambioPedido(Rec."Buy-from Vendor No.");
+    end;
+
     var
         myInt: Integer;
+        SaldoIntercambioPedido: Decimal;
         rCab2: Record 38;
         PurchSetup: Record "Purchases & Payables Setup";
         rCabV: Record 36;
@@ -565,5 +605,64 @@ pageextension 80114 "PedidoCompraKuara" extends "Purchase Order"
         EXIT('No se han generado los albaranes');
     END;
 
+    local procedure CalcularSaldoIntercambioPedido(VendorNo: Code[20]): Decimal
+    var
+        IntercambioEmpresa: Record "Intercambio x Empresa";
+        SaldoIntercambioRec: Record "Intercambio x Empresa";
+        Codigos: List of [Code[20]];
+        Codigo: Code[20];
+        Total: Decimal;
+    begin
+        if VendorNo = '' then
+            exit(0);
+
+        IntercambioEmpresa.SetRange(Empresa, CompanyName());
+        IntercambioEmpresa.SetRange(Proveedor, VendorNo);
+        if IntercambioEmpresa.FindSet() then
+            repeat
+                if not Codigos.Contains(IntercambioEmpresa."Código Intercambio") then
+                    Codigos.Add(IntercambioEmpresa."Código Intercambio");
+            until IntercambioEmpresa.Next() = 0;
+
+        foreach Codigo in Codigos do begin
+            SaldoIntercambioRec.SetRange("Código Intercambio", Codigo);
+            SaldoIntercambioRec.CalcSums(Saldo);
+            Total += SaldoIntercambioRec.Saldo;
+        end;
+
+        exit(Total);
+    end;
+
+    local procedure ResponderCorreoPedido()
+    var
+        SentEmail: Record "Sent Email" temporary;
+        Vendor: Record Vendor;
+        Contact: Record Contact;
+        Email: Codeunit Email;
+        EmailMessageCu: Codeunit "Email Message";
+        Scenario: Enum "Email Scenario";
+        ToRecipients: List of [Text];
+        Subject: Text;
+        Body: Text;
+    begin
+        if Vendor.Get(Rec."Buy-from Vendor No.") and (Vendor."E-Mail" <> '') then
+            ToRecipients.Add(Vendor."E-Mail");
+        if (Rec."Buy-from Contact No." <> '') and Contact.Get(Rec."Buy-from Contact No.") then
+            if (Contact."E-Mail" <> '') and (not ToRecipients.Contains(Contact."E-Mail")) then
+                ToRecipients.Add(Contact."E-Mail");
+
+        if ToRecipients.Count() = 0 then
+            Error('No hay un correo del proveedor para responder al pedido.');
+
+        Subject := StrSubstNo('RE: Pedido compra %1', Rec."No.");
+        Email.GetSentEmailsForRecord(Database::"Purchase Header", Rec.SystemId, SentEmail);
+        if not SentEmail.IsEmpty() then
+            Body := StrSubstNo('Respuesta al correo del pedido de compra %1.', Rec."No.")
+        else
+            Body := StrSubstNo('Pedido de compra %1.', Rec."No.");
+
+        EmailMessageCu.Create(ToRecipients, Subject, Body, true);
+        Email.OpenInEditor(EmailMessageCu, Scenario::"Purchase Order");
+    end;
 
 }

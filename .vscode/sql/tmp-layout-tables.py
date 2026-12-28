@@ -1,0 +1,31 @@
+# -*- coding: utf-8 -*-
+from pathlib import Path
+import pyodbc
+
+ENV = Path(r"C:\Users\Andres\Source\Bc\Funciones\.vscode\db.local.env")
+
+def load_env():
+    env = {}
+    for raw in ENV.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        env[k.strip()] = v.strip()
+    return env
+
+e = load_env()
+cn = pyodbc.connect(
+    "DRIVER={ODBC Driver 17 for SQL Server};"
+    f"SERVER={e['SQL_SERVER']};DATABASE={e['SQL_DATABASE']};"
+    f"UID={e['SQL_USER']};PWD={e['SQL_PASSWORD']};TrustServerCertificate=yes;",
+    timeout=60)
+cur = cn.cursor()
+cur.execute("""
+SELECT name FROM sys.tables
+WHERE name LIKE '%Report Layout%' OR name LIKE '%Custom Report Layout%'
+ORDER BY name
+""")
+for r in cur.fetchall():
+    print(r[0])
+cn.close()

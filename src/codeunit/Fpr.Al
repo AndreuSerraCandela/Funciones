@@ -16,6 +16,7 @@ Codeunit 7001116 Fpr
         FilterSalespersonCode: text[20];
         FilterCustomerNo: text[20];
         GestionFacturación: Codeunit "Gestion Facturación";
+        ActualizarIntercambios: Codeunit ActualizarIntercambios;
 
     trigger OnRun()
     var
@@ -24,6 +25,7 @@ Codeunit 7001116 Fpr
 
         GeneraEliminaciones();
         CompruebaSii();
+        ActualizarIntercambios.ActualizarDiario();
         if GestionFacturación.ParseMediosJobParameter(Rec."Parameter String", FilterYear, FilterSalespersonCode, FilterCustomerNo) then
             GestionFacturación.RefreshPanelMediosCache(FilterYear, FilterSalespersonCode, FilterCustomerNo)
         else

@@ -1,0 +1,264 @@
+$OldBcServerInstance = "BC220"
+$NewBcServerInstance = "BC240"
+$TenantId = "default"
+$TenantDatabase = "Malla2009" 
+$ApplicationDatabase = "Malla2009" 
+$DatabaseServer = "PCANDREU\SQL2022"
+$SystemAppPath = "C:\inst\Nav24\Applications\system application\source\Microsoft_System Application.app"
+$BaseAppPath = "C:\inst\Nav24\Applications\BaseApp\Source\Microsoft_Base Application.app"
+$BusinessAppPath = "C:\inst\Nav24\Applications\BusinessFoundation\Source\Microsoft_Business Foundation.app"
+$ApplicationAppPath = "C:\inst\Nav24\Applications\Application\Source\Microsoft_Application.app"
+$AddinsFolder = "C:\inst\Nav24\ServiceTier\program files\Microsoft Dynamics NAV\240\Service\Add-ins"
+$AMCAppPath = "C:\inst\Nav24\Applications\AMCBanking365Fundamentals\Source\Microsoft_AMC Banking 365 Fundamentals.app"
+$B2BconnectorAppPath="C:\inst\Invinet Sistemes 2003, S.L._B2Bconnector_19.0.174.13.app"
+$CompanyHubAppPath="C:\inst\Nav24\Applications\CompanyHub\Source\Microsoft_Company Hub.app"
+$EmailConnectorAppPath = "C:\inst\Nav24\Applications\Email - Microsoft 365 Connector\Source\Microsoft_Email - Microsoft 365 Connector.app"
+$EmailOutlookAppPath = "C:\inst\Nav24\Applications\Email - Outlook REST API\Source\Microsoft_Email - Outlook REST API.app"
+$EmailSMTPAPIAppPath = "C:\inst\Nav24\Applications\Email - SMTP API\Source\Microsoft_Email - SMTP API.app"
+$EmailSMTPConnectorAppPath = "C:\inst\Nav24\Applications\Email - SMTP Connector\Source\Microsoft_Email - SMTP Connector.app"
+$EssentialAppPath = "C:\inst\Nav24\Applications\EssentialBusinessHeadlines\Source\Microsoft_Essential Business Headlines.app"
+$LatePaymentAppPath = "C:\inst\Nav24\Applications\LatePaymentPredictor\Source\Microsoft_Late Payment Prediction.app"
+
+$MallaWaveAppPath = "C:\inst\Grupo Malla by Andreu_Malla Wave 2.0_2.1.5.8.app"
+$PowerBiAppPath = "C:\inst\Andreu Serra_PowerBiMalla_1.0.0.3.app"
+$EmplazamientosAppPath = "C:\inst\Andreu Serra_Emplazamientos_1.0.0.3.app"
+$FirmaContratosAppPath = "C:\inst\Andreu Serra_FirmaContratos_1.0.0.6.app"
+$PersonalAppPath="C:\inst\Andreu by Malla_Personal_1.0.0.4.app"
+$UtilidadesAppPath="C:\inst\Andreu Serra By Malla_Utilidades_1.0.0.2.app"
+$GtaskAppPath="C:\inst\Andreu By Malla_Task Malla_1.0.0.1.app"
+$OCRAppPath = "C:\inst\Andreu Serra_Ocr Malla_2.1.2.8.app"
+$IRPFAppPath = "C:\inst\Andreu Serra_Irpf_1.0.0.3.app"
+$CRMAppPath = "C:\inst\Andreu Serra_CRM Malla_1.0.0.4.app"
+$InformesAppPath = "C:\inst\Andreu Serra_Informes_1.0.0.1.app"
+$EDIAppPath="C:\inst\Grupo Malla_EDI by Malla_1.0.2.4.app"
+$DropboxParh="C:\inst\Grupo Malla by Andreu_DropBox_1.0.0.1.app"
+
+
+$NewVersionMallaWave = "2.1.5.8"
+$NewVersionPowerBi= "1.0.0.3"
+$NewVersionEmplazamientos= "1.0.0.3"
+$NewVersionFirmaContratos= "1.0.0.6"
+$NewVersionPersonal= "1.0.0.4"
+$NewVersionUtilidades= "1.0.0.2"
+$NewVersionTask= "1.0.0.1"
+$NewVersionOCR= "2.1.2.8"
+$NewVersionIrpf= "1.0.0.3"
+$NewVersionCRM= "1.0.0.4"
+$NewVersionInformes= "1.0.0.1"
+$NewVersionEDI= "1.0.2.4"
+$NewVersionDropBox="1.0.0.1"
+
+$OLDVersionMallaWave = "2.1.5.7"
+$OLDVersionPowerBi= "1.0.0.2"
+$OLDVersionEmplazamientos= "1.0.0.2"
+$OLDVersionFirmaContratos= "1.0.0.5"
+$OLDVersionPersonal= "1.0.0.3"
+$OLDVersionUtilidades= "1.0.0.1"
+$OLDVersionTask= "1.0.0.0"
+$OLDVersionOCR= "2.1.2.7"
+$OLDVersionIrpf= "1.0.0.2"
+$OLDVersionCRM= "1.0.0.3"
+$OLDVersionInformes= "1.0.0.0"
+$OLDVersionEDI= "1.0.2.2"
+$OLDVersionDropBox" ="1.0.0.0"
+
+
+
+
+$RecommendedAppPath = "C:\inst\Vav24\Applications\recommendedapps\source\Microsoft_Recommended Apps.app"
+$SalesAppPath = "C:\inst\Vav24\Applications\salesandinventoryforecast\source\Microsoft_Sales and Inventory Forecast.app"
+$SpanishAppPath = "C:\inst\Vav24\Applications\BaseApp\Source\Microsoft_Spanish language (Spain).app"
+$NewBcVersion = "24.2.20227.20424"
+$OldBcVersion = "22.5.59966.60134"
+$PartnerLicense = "C:\inst\5687416 BC24 LAB.bclicense"
+$MallaLicense = "C:\inst\5112322.bclicense"
+
+Sync-NAVTenant -ServerInstance $OldBcServerInstance -Mode ForceSync -Force
+Get-NAVAppInfo -ServerInstance $OldBcServerInstance -Tenant $TenantId
+Get-NAVAppInfo -ServerInstance $OldBcServerInstance -Tenant $TenantId| % { Uninstall-NAVApp -ServerInstance $OldBcServerInstance -Tenant $TenantId -Name $_.Name -Version $_.Version -Force}
+Get-NAVAppInfo -ServerInstance $OldBcServerInstance | % { Unpublish-NAVApp -ServerInstance $OldBcServerInstance -Name $_.Name -Version $_.Version }
+Get-NAVAppInfo -ServerInstance $OldBcServerInstance -SymbolsOnly | % { Unpublish-NAVApp -ServerInstance $OldBcServerInstance -Name $_.Name -Version $_.Version }
+Stop-NAVServerInstance -ServerInstance $OldBcServerInstance
+
+Administration PowerShell BC23:
+
+Invoke-NAVApplicationDatabaseConversion -DatabaseServer $DatabaseServer -DatabaseName $ApplicationDatabase
+Set-NAVServerConfiguration -ServerInstance $NewBcServerInstance -KeyName DatabaseName -KeyValue $ApplicationDatabase
+
+Set-NavServerConfiguration -ServerInstance $NewBcServerInstance -KeyName "EnableTaskScheduler" -KeyValue false
+Restart-NAVServerInstance -ServerInstance $NewBcServerInstance
+Import-NAVServerLicense -ServerInstance $NewBcServerInstance -LicenseFile $PartnerLicense
+Restart-NAVServerInstance -ServerInstance $NewBcServerInstance
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $SystemAppPath
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $BusinessAppPath
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $BaseAppPath
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $ApplicationAppPath
+
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $AMCAppPath 
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $CompanyHubAppPath
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $EmailOutlookAppPath
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $EmailConnectorAppPath  
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $EmailSMTPAPIAppPath 
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $EmailSMTPConnectorAppPath 
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $EssentialAppPath 
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $LatePaymentAppPath 
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $RecommendedAppPath 
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $SalesAppPath 
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $SpanishAppPath  
+
+
+Import-NAVServerLicense -ServerInstance $NewBcServerInstance -LicenseFile $MallaLicense
+Restart-NAVServerInstance -ServerInstance $NewBcServerInstance
+
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $B2BconnectorAppPath -SkipVerification
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $EDIAppPath -SkipVerification
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $MallaWaveAppPath -SkipVerification
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $PersonalAppPath -SkipVerification
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $PowerBiAppPath -SkipVerification
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $UtilidadesAppPath -SkipVerification
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $EmplazamientosAppPath -SkipVerification
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $IRPFAppPath -SkipVerification
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $CRMAppPath -SkipVerification
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $InformesAppPath -SkipVerification
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $FirmaContratosAppPath -SkipVerification
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $OCRAppPath -SkipVerification
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $GtaskAppPath -SkipVerification
+Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $DropBoxAppPath -SkipVerification
+
+Import-NAVServerLicense -ServerInstance $NewBcServerInstance -LicenseFile $PartnerLicense
+
+Restart-NAVServerInstance -ServerInstance $NewBcServerInstance
+
+Sync-NAVTenant -ServerInstance $NewBcServerInstance -Tenant $TenantId -Mode Sync
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Tenant $TenantId -Name "System Application" -Version $NewBcVersion
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Tenant $TenantId -Name "Business Foundation" -Version $NewBcVersion
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Tenant $TenantId -Name "Base Application" -Version $NewBcVersion -Mode ForceSync
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Tenant $TenantId -Name "Application" -Version $NewBcVersion
+
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "AMC Banking 365 Fundamentals"
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "B2Bconnector"
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "Company Hub"
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "Email - Outlook REST API"
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "Email - Microsoft 365 Connector"
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "Email - SMTP API" -Version $NewBcVersion
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "Email - SMTP Connector" -Version $NewBcVersion
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "Essential Business Headlines"
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "Late Payment Prediction"
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "Recommended Apps"
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "Sales and Inventory Forecast"
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "Spanish language (Spain)"
+
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "Malla Wave 2.0" -Version $NewVersionMallaWave
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "EDI by Malla" -Version $NewVersionEDI
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "PowerBiMalla" -Version $NewVersionPowerBi
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "Personal" -Version $NewVersionPersonal
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "Utilidades" -Version $NewVersionUtilidades
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "Emplazamientos" -Version $NewVersionEmplazamientos
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "Irpf" -Version $NewVersionIrpf
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "CRM Malla" -Version $NewVersionCRM
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "FirmaContratos" -Version $NewVersionFirmaContratos
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "Ocr Malla" -Version $NewVersionOCR
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "Task Malla" -Version $NewVersionTask
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "Informes" -Version $NewVersionInformes
+Sync-NAVApp -ServerInstance $NewBcServerInstance -Name "DropBox" -Version $NewVersionDropBox
+
+
+
+Start-NAVDataUpgrade -ServerInstance $NewBcServerInstance -Tenant $TenantId -FunctionExecutionMode Serial -SkipAppVersionCheck
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Tenant $TenantId -Name "System Application" -Version $NewBcVersion
+Install-NAVApp -ServerInstance $NewBcServerInstance  -Name "Business Foundation" -Version $NewBCVersion
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Tenant $TenantId -Name "Base Application" -Version $NewBcVersion
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Tenant $TenantId -Name "Application" -Version $NewBcVersion
+
+Get-NAVDataUpgrade -ServerInstance $NewBcServerInstance -Progress
+
+
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "AMC Banking 365 Fundamentals"
+
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "Company Hub"
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "Email - Outlook REST API"
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "Email - Microsoft 365 Connector"
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "Email - SMTP API" -Version $NewBcVersion
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "Email - SMTP Connector" -Version $NewBcVersion
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "Essential Business Headlines"
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "Late Payment Prediction"
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "Recommended Apps"
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "Sales and Inventory Forecast"
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "Spanish language (Spain)"
+
+
+Install-NAVApp -ServerInstance $NewBcServerInstance  -Name "B2Bconnector"
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "Malla Wave 2.0" -Version $NewVersionMallaWave
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "PowerBiMalla" -Version $NewVersionPowerBi
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "Emplazamientos" -Version $NewVersionEmplazamientos
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "Personal" -Version $NewVersionPersonal
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "Irpf" -Version $NewVersionIrpf
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "CRM Malla" -Version $NewVersionCRM
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "EDI by Malla" -Version $NewVersionEDI
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "Utilidades" -Version $NewVersionUtilidades
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "FirmaContratos" -Version $NewVersionFirmaContratos
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "Ocr Malla" -Version $NewVersionOCR
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "Task Malla" -Version $NewVersionTask
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "Informes" -Version $NewVersionInformes
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Name "DropBox" -Version $NewVersionDropBox
+
+
+Install-NAVApp -ServerInstance $NewBcServerInstance  -Name "EDI by Malla" -Version $NewVersionEDI
+Install-NAVApp -ServerInstance $NewBcServerInstance -Name "Malla Wave 2.0" -Version $NewVersionMallaWave
+Install-NAVApp -ServerInstance $NewBcServerInstance -Name "PowerBiMalla" -Version $NewVersionPowerBi
+Install-NAVApp -ServerInstance $NewBcServerInstance -Name "Personal" -Version $NewVersionPersonal
+Install-NAVApp -ServerInstance $NewBcServerInstance -Name "Utilidades" -Version $NewVersionUtilidades
+Install-NAVApp -ServerInstance $NewBcServerInstance -Name "Emplazamientos" -Version $NewVersionEmplazamientos
+Install-NAVApp -ServerInstance $NewBcServerInstance -Name "Irpf" -Version $NewVersionIrpf
+Install-NAVApp -ServerInstance $NewBcServerInstance -Name "CRM Malla" -Version $NewVersionCRM
+Install-NAVApp -ServerInstance $NewBcServerInstance -Name "FirmaContratos" -Version $NewVersionFirmaContratos
+Install-NAVApp -ServerInstance $NewBcServerInstance -Name "Ocr Malla" -Version $NewVersionOCR
+Install-NAVApp -ServerInstance $NewBcServerInstance -Name "Task Malla" -Version $NewVersionTask
+Install-NAVApp -ServerInstance $NewBcServerInstance -Name "Informes" -Version $NewVersionInformes
+Install-NAVApp -ServerInstance $NewBcServerInstance -Name "DropBox" -Version $NewVersionDropBox
+
+Set-NAVAddIn -ServerInstance $NewBcServerInstance -AddinName 'Microsoft.Dynamics.Nav.Client.BusinessChart' -PublicKeyToken 31bf3856ad364e35 -ResourceFile ($AppName = Join-Path $AddinsFolder 'BusinessChart\Microsoft.Dynamics.Nav.Client.BusinessChart.zip')
+Set-NAVAddIn -ServerInstance $NewBcServerInstance -AddinName 'Microsoft.Dynamics.Nav.Client.FlowIntegration' -PublicKeyToken 31bf3856ad364e35 -ResourceFile ($AppName = Join-Path $AddinsFolder 'FlowIntegration\Microsoft.Dynamics.Nav.Client.FlowIntegration.zip')
+Set-NAVAddIn -ServerInstance $NewBcServerInstance -AddinName 'Microsoft.Dynamics.Nav.Client.OAuthIntegration' -PublicKeyToken 31bf3856ad364e35 -ResourceFile ($AppName = Join-Path $AddinsFolder 'OAuthIntegration\Microsoft.Dynamics.Nav.Client.OAuthIntegration.zip')
+Set-NAVAddIn -ServerInstance $NewBcServerInstance -AddinName 'Microsoft.Dynamics.Nav.Client.PageReady' -PublicKeyToken 31bf3856ad364e35 -ResourceFile ($AppName = Join-Path $AddinsFolder 'PageReady\Microsoft.Dynamics.Nav.Client.PageReady.zip')
+Set-NAVAddIn -ServerInstance $NewBcServerInstance -AddinName 'Microsoft.Dynamics.Nav.Client.PowerBIManagement' -PublicKeyToken 31bf3856ad364e35 -ResourceFile ($AppName = Join-Path $AddinsFolder 'PowerBIManagement\Microsoft.Dynamics.Nav.Client.PowerBIManagement.zip')
+Set-NAVAddIn -ServerInstance $NewBcServerInstance -AddinName 'Microsoft.Dynamics.Nav.Client.RoleCenterSelector' -PublicKeyToken 31bf3856ad364e35 -ResourceFile ($AppName = Join-Path $AddinsFolder 'RoleCenterSelector\Microsoft.Dynamics.Nav.Client.RoleCenterSelector.zip')
+Set-NAVAddIn -ServerInstance $NewBcServerInstance -AddinName 'Microsoft.Dynamics.Nav.Client.SatisfactionSurvey' -PublicKeyToken 31bf3856ad364e35 -ResourceFile ($AppName = Join-Path $AddinsFolder 'SatisfactionSurvey\Microsoft.Dynamics.Nav.Client.SatisfactionSurvey.zip')
+Set-NAVAddIn -ServerInstance $NewBcServerInstance -AddinName 'Microsoft.Dynamics.Nav.Client.SocialListening' -PublicKeyToken 31bf3856ad364e35 -ResourceFile ($AppName = Join-Path $AddinsFolder 'SocialListening\Microsoft.Dynamics.Nav.Client.SocialListening.zip')
+Set-NAVAddIn -ServerInstance $NewBcServerInstance -AddinName 'Microsoft.Dynamics.Nav.Client.VideoPlayer' -PublicKeyToken 31bf3856ad364e35 -ResourceFile ($AppName = Join-Path $AddinsFolder 'VideoPlayer\Microsoft.Dynamics.Nav.Client.VideoPlayer.zip')
+Set-NAVAddIn -ServerInstance $NewBcServerInstance -AddinName 'Microsoft.Dynamics.Nav.Client.WebPageViewer' -PublicKeyToken 31bf3856ad364e35 -ResourceFile ($AppName = Join-Path $AddinsFolder 'WebPageViewer\Microsoft.Dynamics.Nav.Client.WebPageViewer.zip')
+Set-NAVAddIn -ServerInstance $NewBcServerInstance -AddinName 'Microsoft.Dynamics.Nav.Client.WelcomeWizard' -PublicKeyToken 31bf3856ad364e35 -ResourceFile ($AppName = Join-Path $AddinsFolder 'WelcomeWizard\Microsoft.Dynamics.Nav.Client.WelcomeWizard.zip')
+
+
+Set-NAVApplication -ServerInstance $NewBcServerInstance -ApplicationVersion $NewBCVersion -Force
+Sync-NAVTenant -ServerInstance $NewBcServerInstance -Mode Sync -Tenant $TenantId
+Start-NAVDataUpgrade -ServerInstance $NewBcServerInstance -FunctionExecutionMode Serial -Tenant $TenantId
+
+
+
+Get-NAVDataUpgrade -ServerInstance $NewBcServerInstance -Tenant $TenantId -Progress
+
+UnPublish-NAVApp -ServerInstance $NewBcServerInstance -Name "System Application" -Version $OldBCVersion
+UnPublish-NAVApp -ServerInstance $NewBcServerInstance -Name "Base Application" -Version $OldBCVersion
+UnPublish-NAVApp -ServerInstance $NewBcServerInstance -Name "Application" -Version $OldBCVersion
+
+UnPublish-NAVApp -ServerInstance $NewBcServerInstance -Name "Email - SMTP API" -Version $OldBCVersion
+UnPublish-NAVApp -ServerInstance $NewBcServerInstance -Name "Email - SMTP Connector" -Version $OldBCVersion
+
+
+UnPublish-NAVApp -ServerInstance $NewBcServerInstance -Name "EDI by Malla" -Version $OLDVersionEDI
+UnPublish-NAVApp -ServerInstance $NewBcServerInstance -Name "Task Malla" -Version $OLDVersionTask
+UnPublish-NAVApp -ServerInstance $NewBcServerInstance -Name "Irpf" -Version $OLDVersionIrpf
+UnPublish-NAVApp -ServerInstance $NewBcServerInstance -Name "Utilidades" -Version $OLDVersionUtilidades
+UnPublish-NAVApp -ServerInstance $NewBcServerInstance -Name "PowerBiMalla" -Version $OLDVersionPowerBi
+UnPublish-NAVApp -ServerInstance $NewBcServerInstance -Name "Personal" -Version $OLDVersionPersonal
+UnPublish-NAVApp -ServerInstance $NewBcServerInstance -Name "Emplazamientos" -Version $OLDVersionEmplazamientos
+UnPublish-NAVApp -ServerInstance $NewBcServerInstance -Name "FirmaContratos" -Version $OLDVersionFirmaContratos
+UnPublish-NAVApp -ServerInstance $NewBcServerInstance -Name "Ocr Malla" -Version $OLDVersionOCR
+UnPublish-NAVApp -ServerInstance $NewBcServerInstance -Name "CRM Malla" -Version $OLDVersionCRM
+UnPublish-NAVApp -ServerInstance $NewBcServerInstance -Name "Malla Wave 2.0" -Version $OLDVersionMallaWave
+UnPublish-NAVApp -ServerInstance $NewBcServerInstance -Name "Informes" -Version $OLDVersionInformes
+UnPublish-NAVApp -ServerInstance $NewBcServerInstance -Name "DropBox" -Version $OLDVersionDropBox
+
+Import-NAVServerLicense -ServerInstance $NewBcServerInstance -LicenseFile $MallaLicense
+Restart-NAVServerInstance -ServerInstance $NewBcServerInstance

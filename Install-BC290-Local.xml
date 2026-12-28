@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Configuration>
+    <!-- Instalacion local de BC 29, al lado de BC270. No crea ni sustituye Malla2009. -->
+    <Component Id="WebClient" State="Local" ShowOptionNode="yes"/>
+    <Component Id="SPCServer" State="Absent" ShowOptionNode="yes"/>
+    <Component Id="SQLServerDatabase" State="Absent" ShowOptionNode="yes"/>
+    <Component Id="SQLDemoDatabase" State="Absent" ShowOptionNode="yes"/>
+    <Component Id="ServiceTier" State="Local" ShowOptionNode="yes"/>
+    <Component Id="Pagetest" State="Absent" ShowOptionNode="yes"/>
+    <Component Id="STOutlookIntegration" State="Absent" ShowOptionNode="yes"/>
+    <Component Id="Documentation" State="Absent" ShowOptionNode="yes"/>
+    <Component Id="ClassicClient" State="Absent" ShowOptionNode="yes"/>
+    <Parameter Id="TargetPath" Value="[WIX_ProgramFilesFolder]\Microsoft Dynamics NAV\290"/>
+    <Parameter Id="TargetPathX64" Value="[WIX_ProgramFilesX64Folder]\Microsoft Dynamics NAV\290"/>
+    <Parameter Id="NavServiceServerName" Value="localhost"/>
+    <Parameter Id="NavServiceInstanceName" Value="BC290"/>
+    <Parameter Id="NavServiceAccount" Value="NT AUTHORITY\Servicio de red"/>
+    <Parameter Id="NavServiceAccountPassword" IsHidden="yes" Value=""/>
+    <Parameter Id="NavServiceClientServicesPort" Value="37046"/>
+    <Parameter Id="WebServiceServerPort" Value="37047"/>
+    <Parameter Id="WebServiceServerEnabled" Value="true"/>
+    <Parameter Id="DataServiceServerPort" Value="37048"/>
+    <Parameter Id="DataServiceServerEnabled" Value="true"/>
+    <Parameter Id="NavFirewallOption" Value="true"/>
+    <Parameter Id="CredentialTypeOption" Value="Windows"/>
+    <Parameter Id="DnsIdentity" Value=""/>
+    <Parameter Id="SQLServer" Value="IAIFMORMATICA"/>
+    <Parameter Id="SQLInstanceName" Value="SQL2022"/>
+    <Parameter Id="SQLReplaceDb" Value="FAILINSTALLATION"/>
+    <Parameter Id="WebServerPort" Value="38080"/>
+    <Parameter Id="WebClientRunDemo" Value="false"/>
+    <Parameter Id="WebClientDependencyBehavior" Value="install"/>
+    <Parameter Id="SPCServerDeployment" Value="1"/>
+    <Parameter Id="SPCServerHost" Value="localhost"/>
+    <Parameter Id="SPCServerPort" Value="80"/>
+</Configuration>

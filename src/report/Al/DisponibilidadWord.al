@@ -43,6 +43,8 @@ report 50038 DisponibilidadWord
             column("Titulo_Prohibiciones"; TProhibiciones) { }
             column(Prohibiciones; Resource.Prohibiciones) { }
             column(Imagen; Resource.Image) { }
+            column(Mapa; Resource.Mapa) { }
+            column(TextoMapa; TextoMapa) { }
             column(Ubicacion; 'http://maps.google.es/?q=' + CONVERTSTR(FORMAT(Resource.PuntoY, 0, '<Precision,10:10><Standard Format,0>'), ',', '.')
             + '%20' + CONVERTSTR(FORMAT(Resource.PuntoX, 0, '<Precision,10:10><Standard Format,0>'), ',', '.'))
             { }
@@ -166,7 +168,13 @@ report 50038 DisponibilidadWord
                 if Not Rec.Prohibiciones Then Resource.Prohibiciones := '';
                 if Resource.Prohibiciones = '' Then TProhibiciones := '' else TProhibiciones := 'Prohibiciones';
 
-
+                TextoMapa := '';
+                Clear(Resource.Mapa);
+                if (Resource.PuntoX <> 0) or (Resource.PuntoY <> 0) then begin
+                    CargarMapa(Resource);
+                    if Resource.Mapa.HasValue then
+                        TextoMapa := 'Click sobre el mapa para abrir la ubicación';
+                end;
             end;
 
             trigger OnPreDataItem()
@@ -266,6 +274,7 @@ report 50038 DisponibilidadWord
         TProhibiciones: Text[100];
         Ordenar: Boolean;
         TextoIva: Text;
+        TextoMapa: Text;
         Mes: Text;
 
     trigger OnInitReport()
@@ -282,8 +291,35 @@ report 50038 DisponibilidadWord
         Resource.SetRange(Seleccionar, true);
     end;
 
+    local procedure CargarMapa(var Sel: Record SeleccionRecursos)
+    var
+        Client: HttpClient;
+        InStr: InStream;
+        LatTxt: Text;
+        LonTxt: Text;
+        Url: Text;
+    begin
+        LatTxt := ConvertStr(Format(Sel.PuntoY, 0, '<Precision,10:10><Standard Format,0>'), ',', '.');
+        LonTxt := ConvertStr(Format(Sel.PuntoX, 0, '<Precision,10:10><Standard Format,0>'), ',', '.');
+        Client.Timeout := 15000;
+        Url := 'http://192.168.10.226:8089/map.png?lat=' + LatTxt + '&lon=' + LonTxt;
+        if not TryImportMap(Client, Url, InStr) then begin
+            Url := 'https://static-maps.yandex.ru/1.x/?ll=' + LonTxt + ',' + LatTxt + '&z=15&l=map&size=450,250&pt=' + LonTxt + ',' + LatTxt + ',pm2rdm';
+            if not TryImportMap(Client, Url, InStr) then
+                exit;
+        end;
+        Sel.Mapa.ImportStream(InStr, 'Mapa');
+    end;
 
-
-
-
+    [TryFunction]
+    local procedure TryImportMap(var Client: HttpClient; Url: Text; var InStr: InStream)
+    var
+        Response: HttpResponseMessage;
+    begin
+        if not Client.Get(Url, Response) then
+            Error('');
+        if not Response.IsSuccessStatusCode() then
+            Error('');
+        Response.Content().ReadAs(InStr);
+    end;
 }

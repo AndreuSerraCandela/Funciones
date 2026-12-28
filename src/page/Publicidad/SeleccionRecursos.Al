@@ -226,6 +226,9 @@ page 50068 "Seleccionar Recursos"
                             if Sel.Image.HasValue Then begin
                                 if TMedia.Get(Sel.Image.MediaId) Then Tmedia.Delete();
                             end;
+                            if Sel.Mapa.HasValue Then begin
+                                if TMedia.Get(Sel.Mapa.MediaId) Then Tmedia.Delete();
+                            end;
                         until Sel.Next() = 0;
 
 
@@ -396,6 +399,9 @@ page 50068 "Seleccionar Recursos"
 
                             if Sel.Image.HasValue Then begin
                                 if TMedia.Get(Sel.Image.MediaId) Then Tmedia.Delete();
+                            end;
+                            if Sel.Mapa.HasValue Then begin
+                                if TMedia.Get(Sel.Mapa.MediaId) Then Tmedia.Delete();
                             end;
                         until Sel.Next() = 0;
                 end;

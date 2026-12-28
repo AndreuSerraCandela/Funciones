@@ -1,0 +1,228 @@
+# Migracion BC 27 -> BC 29 (Malla2009, una sola base).
+# Ejecutar como administrador. La conversion y todos los cmdlets posteriores
+# tienen que ser los de Business Central 29, no los de la 27.
+#
+# Antes de poner $BackupConfirmed = $true:
+#   1. Copia de seguridad de Malla2009.
+#   2. Instalar BC 29 con una instancia llamada BC290 y puertos distintos.
+#   3. Compilar todas las extensiones propias para BC 29 y dejar los .app
+#      en C:\inst\BC29-Apps. La version de cada una debe ser mayor que la instalada.
+#   4. Pedir a Invinet y a Erales los .app de B2Bconnector y PopUpBC para BC 29.
+#      No sirven los paquetes antiguos ni Repair-NAVApp sobre runtime packages.
+#
+# El inventario se lee de BC270 la primera vez y se guarda en CSV. Asi, si el
+# script se relanza, sigue conociendo las versiones que habia instaladas.
+
+$BackupConfirmed = $false
+if (-not $BackupConfirmed) {
+    throw 'Haz backup de Malla2009 y pon $BackupConfirmed = $true.'
+}
+
+$ErrorActionPreference = 'Stop'
+
+$OldBcServerInstance = 'BC270'
+$NewBcServerInstance = 'BC290'
+$TenantId = 'default'
+$ApplicationDatabase = 'Malla2009'
+$DatabaseServer = '192.168.10.190'
+
+$DvdRoot = 'C:\inst\Dynamics.365.BC.55407.ES.DVD'
+$DvdAppsFolder = Join-Path $DvdRoot 'Applications'
+$CustomAppsFolder = 'C:\inst\BC29-Apps'
+$InventoryPath = 'C:\inst\BC27-InstalledApps.csv'
+$MallaLicense = 'C:\inst\5112322_v29.bclicense'
+$NavAdminTool29 = 'C:\Program Files\Microsoft Dynamics 365 Business Central\290\Service\NavAdminTool.ps1'
+$NavAdminTool27 = 'C:\Program Files\Microsoft Dynamics 365 Business Central\270\Service\NavAdminTool.ps1'
+$AddinsFolder = Join-Path $DvdRoot 'ServiceTier\PFiles64\Microsoft Dynamics NAV\290\Service\Add-ins'
+
+# Version real de los .app de este DVD (no usar 29.0.55407.0: el nombre del DVD es la build).
+$NewBcVersion = '29.0.54011.55407'
+# Version Microsoft instalada hoy en 192.168.10.190. El CSV manda para las apps propias.
+$OldBcVersion = '27.0.38460.40242'
+
+$MicrosoftApps = @(
+    @{ Name = 'System Application';              Path = "$DvdAppsFolder\System Application\Source\Microsoft_System Application.app" }
+    @{ Name = 'Business Foundation';             Path = "$DvdAppsFolder\BusinessFoundation\Source\Microsoft_Business Foundation.app" }
+    @{ Name = 'Base Application';                Path = "$DvdAppsFolder\BaseApp\Source\Microsoft_Base Application.app" }
+    @{ Name = 'Application';                     Path = "$DvdAppsFolder\Application\Source\Microsoft_Application.app" }
+    @{ Name = 'AMC Banking 365 Fundamentals';    Path = "$DvdAppsFolder\AMCBanking365Fundamentals\Source\Microsoft_AMC Banking 365 Fundamentals.app" }
+    @{ Name = 'Company Hub';                     Path = "$DvdAppsFolder\CompanyHub\Source\Microsoft_Company Hub.app" }
+    @{ Name = 'Email - Outlook REST API';        Path = "$DvdAppsFolder\Email - Outlook REST API\Source\Microsoft_Email - Outlook REST API.app" }
+    @{ Name = 'Email - Microsoft 365 Connector'; Path = "$DvdAppsFolder\Email - Microsoft 365 Connector\Source\Microsoft_Email - Microsoft 365 Connector.app" }
+    @{ Name = 'Email - SMTP API';                Path = "$DvdAppsFolder\Email - SMTP API\Source\Microsoft_Email - SMTP API.app" }
+    @{ Name = 'Email - SMTP Connector';          Path = "$DvdAppsFolder\Email - SMTP Connector\Source\Microsoft_Email - SMTP Connector.app" }
+    @{ Name = 'Essential Business Headlines';    Path = "$DvdAppsFolder\EssentialBusinessHeadlines\Source\Microsoft_Essential Business Headlines.app" }
+    @{ Name = 'Late Payment Prediction';         Path = "$DvdAppsFolder\LatePaymentPredictor\Source\Microsoft_Late Payment Prediction.app" }
+    @{ Name = 'Recommended Apps';                Path = "$DvdAppsFolder\recommendedapps\source\Microsoft_Recommended Apps.app" }
+    @{ Name = 'Sales and Inventory Forecast';    Path = "$DvdAppsFolder\salesandinventoryforecast\source\Microsoft_Sales and Inventory Forecast.app" }
+    @{ Name = 'Spanish language (Spain)';        Path = "$DvdAppsFolder\BaseApp\Source\Microsoft_Spanish language (Spain).app" }
+)
+
+function Import-BcAdminTool {
+    param([Parameter(Mandatory = $true)][string]$ToolPath)
+    if (-not (Test-Path $ToolPath)) {
+        throw "No existe $ToolPath"
+    }
+    Remove-Module Microsoft.BusinessCentral.Management, Microsoft.BusinessCentral.Apps.Management -Force -ErrorAction SilentlyContinue
+    Import-Module $ToolPath -Force -DisableNameChecking
+}
+
+function Get-CustomPackageOrder {
+    param($Packages)
+    $pending = [System.Collections.Generic.List[object]]::new()
+    foreach ($package in $Packages) { $pending.Add($package) }
+    $ordered = @()
+    while ($pending.Count -gt 0) {
+        $ready = @($pending | Where-Object {
+            $namesStillPending = @($pending | ForEach-Object Name)
+            $unmet = @($_.Dependencies | Where-Object { $namesStillPending -contains $_.Name })
+            $unmet.Count -eq 0
+        })
+        if ($ready.Count -eq 0) {
+            throw "No se puede ordenar la publicacion: $($pending.Name -join ', ')"
+        }
+        $ordered += $ready
+        foreach ($item in $ready) { [void]$pending.Remove($item) }
+    }
+    return $ordered
+}
+
+if (-not (Test-Path $NavAdminTool29)) {
+    throw 'Instala BC 29 y crea la instancia BC290 antes de migrar.'
+}
+if (-not (Test-Path $MallaLicense)) {
+    throw "No existe la licencia $MallaLicense"
+}
+if (-not (Test-Path $CustomAppsFolder)) {
+    throw "Crea $CustomAppsFolder y copia ahi los .app compilados para BC 29."
+}
+foreach ($app in $MicrosoftApps) {
+    if (-not (Test-Path $app.Path)) { throw "No existe $($app.Path)" }
+}
+
+# --- Inventario de lo instalado en BC270 ---
+if (-not (Test-Path $InventoryPath)) {
+    Import-BcAdminTool $NavAdminTool27
+    Get-NAVAppInfo -ServerInstance $OldBcServerInstance -Tenant $TenantId |
+        Select-Object AppId, Name, Publisher, Version |
+        Export-Csv $InventoryPath -NoTypeInformation -Encoding UTF8
+    Write-Host "Inventario guardado en $InventoryPath"
+}
+
+$installed = Import-Csv $InventoryPath
+$customInstalled = @($installed | Where-Object {
+    $_.Publisher -ne 'Microsoft' -and
+    $_.Publisher -ne 'Diseñador' -and
+    $_.Name -notlike 'Designer_*'
+})
+
+Import-BcAdminTool $NavAdminTool29
+$customPackages = @(Get-ChildItem $CustomAppsFolder -Filter *.app | ForEach-Object {
+    $info = Get-NAVAppInfo -Path $_.FullName
+    [pscustomobject]@{
+        AppId        = [string]$info.AppId
+        Name         = [string]$info.Name
+        Publisher    = [string]$info.Publisher
+        Version      = [version]$info.Version
+        Path         = $_.FullName
+        Dependencies = @($info.Dependencies)
+    }
+})
+
+$missing = @()
+foreach ($app in $customInstalled) {
+    $package = @($customPackages | Where-Object { $_.Name -eq $app.Name -and $_.Publisher -eq $app.Publisher })
+    if ($package.Count -ne 1) {
+        $missing += "$($app.Publisher) | $($app.Name) $($app.Version)"
+        continue
+    }
+    if ($package[0].Version -le [version]$app.Version) {
+        throw "$($app.Name): el paquete $($package[0].Version) no es mayor que el instalado $($app.Version)."
+    }
+}
+if ($missing.Count -gt 0) {
+    throw ("Faltan .app de BC 29 para:`n" + ($missing -join "`n"))
+}
+
+$customPackages = @(Get-CustomPackageOrder $customPackages)
+Write-Host 'Orden de extensiones propias:'
+$customPackages | ForEach-Object { Write-Host " - $($_.Publisher) | $($_.Name) $($_.Version)" }
+
+# --- 1. Preparar BC270. No se despublica: la 29 necesita la version anterior para el upgrade ---
+Import-BcAdminTool $NavAdminTool27
+Get-NAVAppInfo -ServerInstance $OldBcServerInstance -Tenant $TenantId |
+    ForEach-Object {
+        Uninstall-NAVApp -ServerInstance $OldBcServerInstance -Tenant $TenantId -Name $_.Name -Version $_.Version -Force
+    }
+Stop-NAVServerInstance -ServerInstance $OldBcServerInstance
+
+# --- 2. Conversion tecnica con los cmdlets de la 29 ---
+Import-BcAdminTool $NavAdminTool29
+Invoke-NAVApplicationDatabaseConversion -DatabaseServer $DatabaseServer -DatabaseName $ApplicationDatabase
+
+Set-NAVServerConfiguration -ServerInstance $NewBcServerInstance -KeyName DatabaseName -KeyValue $ApplicationDatabase
+Set-NAVServerConfiguration -ServerInstance $NewBcServerInstance -KeyName EnableTaskScheduler -KeyValue false
+Restart-NAVServerInstance -ServerInstance $NewBcServerInstance
+
+Import-NAVServerLicense -ServerInstance $NewBcServerInstance -LicenseFile $MallaLicense
+Restart-NAVServerInstance -ServerInstance $NewBcServerInstance
+
+# --- 3. Sincronizar la plataforma y publicar ---
+Sync-NAVTenant -ServerInstance $NewBcServerInstance -Tenant $TenantId -Mode Sync
+
+foreach ($app in $MicrosoftApps) {
+    Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $app.Path -SkipVerification
+}
+foreach ($app in $customPackages) {
+    Publish-NAVApp -ServerInstance $NewBcServerInstance -Path $app.Path -SkipVerification
+}
+
+# --- 4. Sincronizar el esquema. Sin ForceSync: en la 29 no hace falta ---
+foreach ($name in @('System Application', 'Business Foundation', 'Base Application', 'Application')) {
+    Sync-NAVApp -ServerInstance $NewBcServerInstance -Tenant $TenantId -Name $name -Version $NewBcVersion
+}
+foreach ($app in ($MicrosoftApps | Select-Object -Skip 4)) {
+    Sync-NAVApp -ServerInstance $NewBcServerInstance -Tenant $TenantId -Name $app.Name -Version $NewBcVersion
+}
+foreach ($app in $customPackages) {
+    Sync-NAVApp -ServerInstance $NewBcServerInstance -Tenant $TenantId -Name $app.Name -Version $app.Version
+}
+
+# --- 5. Actualizar datos, en orden de dependencia ---
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Tenant $TenantId -Name 'System Application' -Version $NewBcVersion
+Install-NAVApp -ServerInstance $NewBcServerInstance -Tenant $TenantId -Name 'Business Foundation' -Version $NewBcVersion
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Tenant $TenantId -Name 'Base Application' -Version $NewBcVersion
+Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Tenant $TenantId -Name 'Application' -Version $NewBcVersion
+Get-NAVDataUpgrade -ServerInstance $NewBcServerInstance -Tenant $TenantId -Progress
+
+foreach ($app in ($MicrosoftApps | Select-Object -Skip 4)) {
+    Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Tenant $TenantId -Name $app.Name -Version $NewBcVersion
+}
+foreach ($app in $customPackages) {
+    Start-NAVAppDataUpgrade -ServerInstance $NewBcServerInstance -Tenant $TenantId -Name $app.Name -Version $app.Version
+}
+Get-NAVDataUpgrade -ServerInstance $NewBcServerInstance -Tenant $TenantId -Progress
+
+# --- 6. Add-ins del DVD de la 29 ---
+Get-ChildItem $AddinsFolder -Recurse -Filter 'Microsoft.Dynamics.Nav.Client.*.zip' | ForEach-Object {
+    $addInName = $_.BaseName
+    Set-NAVAddIn -ServerInstance $NewBcServerInstance -AddinName $addInName -PublicKeyToken 31bf3856ad364e35 -ResourceFile $_.FullName
+}
+
+# --- 7. Retirar las versiones 27 y dejar la instancia operativa ---
+foreach ($name in @('System Application', 'Business Foundation', 'Base Application', 'Application')) {
+    Unpublish-NAVApp -ServerInstance $NewBcServerInstance -Name $name -Version $OldBcVersion
+}
+foreach ($app in ($MicrosoftApps | Select-Object -Skip 4)) {
+    Unpublish-NAVApp -ServerInstance $NewBcServerInstance -Name $app.Name -Version $OldBcVersion
+}
+foreach ($app in $customInstalled) {
+    Unpublish-NAVApp -ServerInstance $NewBcServerInstance -Name $app.Name -Version $app.Version
+}
+
+Set-NAVServerConfiguration -ServerInstance $NewBcServerInstance -KeyName SolutionVersionExtension -KeyValue '437dbf0e-84ff-417a-965d-ed2bb9650972'
+Set-NAVServerConfiguration -ServerInstance $NewBcServerInstance -KeyName EnableTaskScheduler -KeyValue true
+Import-NAVServerLicense -ServerInstance $NewBcServerInstance -LicenseFile $MallaLicense
+Restart-NAVServerInstance -ServerInstance $NewBcServerInstance
+
+Write-Host 'Migracion terminada. Comprueba empresas, permisos y un pedido antes de abrir el acceso a usuarios.'
