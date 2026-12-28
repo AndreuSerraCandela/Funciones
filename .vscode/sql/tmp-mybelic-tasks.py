@@ -18,11 +18,14 @@ with urllib.request.urlopen(req, timeout=60) as resp:
 
 for item in data["items"]:
     created = str(item.get("created_at") or "")
-    if created.startswith("2026-12-22"):
+    key = str(item.get("app_key") or "") + " " + str(item.get("app_name") or "") + " " + str(item.get("version") or "")
+    blob = json.dumps(item, ensure_ascii=False)
+    if "1.0.5.78" in blob or created.startswith("2026-12-28"):
         print(
             item.get("action"),
             item.get("status"),
-            item.get("app_key"),
+            item.get("app_key") or item.get("app_name"),
+            item.get("version"),
             item.get("run_at"),
             item.get("immediate"),
             item.get("result_message") or item.get("error_message") or "",

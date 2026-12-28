@@ -953,6 +953,9 @@ codeunit 50006 "Desglose Reservas Simple"
                 if (InvDestino.Quantity = 0) and (RcptLinea."Qty. Rcd. Not Invoiced" <> 0) then
                     if not (RcptLinea.Type in [RcptLinea.Type::Resource, RcptLinea.Type::Item]) then
                         InvDestino.Quantity := RcptLinea."Qty. Rcd. Not Invoiced";
+                // Purch. Inv. Line no tiene Qty. Rcd. Not Invoiced. Se guarda aquí
+                // para que descontabilizar no tome la cantidad total como pendiente.
+                InvDestino."Qty. per Unit of Measure" := RcptLinea."Qty. Rcd. Not Invoiced";
                 // En albarán Amount/Line Amount son extensión (otros IDs); TransferFields no los
                 // lleva a Purch. Inv. Line (estándar). Sin esto el desglose reparte 0 € y al
                 // contabilizar se duplica el importe con la línea de redondeo.
@@ -977,7 +980,7 @@ codeunit 50006 "Desglose Reservas Simple"
                 RcptDestino.TransferFields(InvLinea);
                 RcptDestino."Linea de proyecto" := InvLinea."Linea de proyecto";
                 RcptDestino.Recurso := InvLinea.Recurso;
-                RcptDestino."Qty. Rcd. Not Invoiced" := InvLinea.Quantity;
+                RcptDestino."Qty. Rcd. Not Invoiced" := InvLinea."Qty. per Unit of Measure";
                 if RcptDestino.Quantity = 0 then
                     RcptDestino.Quantity := InvLinea.Quantity;
                 CopiarImportesInvARcpt(InvLinea, RcptDestino);
