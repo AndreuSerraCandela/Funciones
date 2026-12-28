@@ -1567,18 +1567,29 @@ codeunit 50002 "Gestion Proyecto"
     var
         ContractLine: Record "Sales Line";
         InvoiceLine: Record "Sales Line";
+        NextLineNo: Integer;
     begin
+        InvoiceLine.ChangeCompany(Empresa);
+        InvoiceLine.SetRange("Document Type", InvoiceLine."Document Type"::Invoice);
+        InvoiceLine.SetRange("Document No.", NoFactura);
+        if InvoiceLine.FindLast() then
+            NextLineNo := InvoiceLine."Line No."
+        else
+            NextLineNo := 0;
+
         ContractLine.ChangeCompany(Empresa);
         ContractLine.SetRange("Document Type", ContractLine."Document Type"::Order);
         ContractLine.SetRange("Document No.", NoContrato);
         if ContractLine.FindSet() then
             repeat
+                NextLineNo += 10000;
                 Clear(InvoiceLine);
                 InvoiceLine.ChangeCompany(Empresa);
                 InvoiceLine.Init();
                 InvoiceLine.TransferFields(ContractLine, false);
                 InvoiceLine."Document Type" := InvoiceLine."Document Type"::Invoice;
                 InvoiceLine."Document No." := NoFactura;
+                InvoiceLine."Line No." := NextLineNo;
                 InvoiceLine.Insert(true);
                 if InvoiceLine.Type <> InvoiceLine.Type::" " then begin
                     InvoiceLine."Qty. to Ship" := InvoiceLine.Quantity;
