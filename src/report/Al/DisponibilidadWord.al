@@ -14,7 +14,7 @@ report 50038 DisponibilidadWord
     {
         dataItem("User Setup"; "User Setup")
         {
-            column("Comerial"; Rec.Comercial) { }//	$001
+            column("Comerial"; NombreComercial) { }//	$001
             column(Cliente; Rec."Cliente") { }
             column("Tipo_Informe"; Rec."Tipo Informe") { }
             column("Con_precios"; Rec."Precios") { }
@@ -24,6 +24,14 @@ report 50038 DisponibilidadWord
             column("Con_Que_calidad"; Rec."Calidad") { }
             column(Fecha; Format(Today, 0, '<Day,2>/<Month,2>/<Year>')) { }
 
+            trigger OnAfterGetRecord()
+            var
+                Salesperson: Record "Salesperson/Purchaser";
+            begin
+                NombreComercial := Rec.Comercial;
+                if Salesperson.Get(Rec.Comercial) then
+                    NombreComercial := Salesperson.Name;
+            end;
         }
         dataItem(Resource; SeleccionRecursos)
         {
@@ -45,9 +53,9 @@ report 50038 DisponibilidadWord
             column(Imagen; Resource.Image) { }
             column(Mapa; Resource.Mapa) { }
             column(TextoMapa; TextoMapa) { }
-            column(Ubicacion; 'http://maps.google.es/?q=' + CONVERTSTR(FORMAT(Resource.PuntoY, 0, '<Precision,10:10><Standard Format,0>'), ',', '.')
-            + '%20' + CONVERTSTR(FORMAT(Resource.PuntoX, 0, '<Precision,10:10><Standard Format,0>'), ',', '.'))
-            { }
+            column(Ubicacion; UrlUbicacion) { }
+            column(Ubicacion_Url; UrlUbicacion) { }
+            column(Mapa_Url; UrlUbicacion) { }
             column("Titulo_Categoria"; TCateg) { }
             column(Categoria; Categ) { }
             column(Alquiler; Alq) { }
@@ -139,7 +147,7 @@ report 50038 DisponibilidadWord
                 if Resource."Tipo Recurso" = 'ASCENSOR' then Mes := '/Mes';
                 //Ind.Calle
                 if Rec.Precios Then begin
-                    TextoIva := '(todos los precios son sin iva)';
+                    TextoIva := '**Todos los precios son sin iva';
                     Case "Rec"."Tipo Precios" of
                         "Rec"."Tipo Precios"::"anual y Temporada":
                             Begin
@@ -169,8 +177,11 @@ report 50038 DisponibilidadWord
                 if Resource.Prohibiciones = '' Then TProhibiciones := '' else TProhibiciones := 'Prohibiciones';
 
                 TextoMapa := '';
+                UrlUbicacion := '';
                 Clear(Resource.Mapa);
                 if (Resource.PuntoX <> 0) or (Resource.PuntoY <> 0) then begin
+                    UrlUbicacion := 'http://maps.google.es/?q=' + CONVERTSTR(FORMAT(Resource.PuntoY, 0, '<Precision,10:10><Standard Format,0>'), ',', '.')
+                        + '%20' + CONVERTSTR(FORMAT(Resource.PuntoX, 0, '<Precision,10:10><Standard Format,0>'), ',', '.');
                     CargarMapa(Resource);
                     if Resource.Mapa.HasValue then
                         TextoMapa := 'Click sobre el mapa para abrir la ubicación';
@@ -275,7 +286,9 @@ report 50038 DisponibilidadWord
         Ordenar: Boolean;
         TextoIva: Text;
         TextoMapa: Text;
+        UrlUbicacion: Text;
         Mes: Text;
+        NombreComercial: Text;
 
     trigger OnInitReport()
     begin
@@ -302,12 +315,10 @@ report 50038 DisponibilidadWord
         LatTxt := ConvertStr(Format(Sel.PuntoY, 0, '<Precision,10:10><Standard Format,0>'), ',', '.');
         LonTxt := ConvertStr(Format(Sel.PuntoX, 0, '<Precision,10:10><Standard Format,0>'), ',', '.');
         Client.Timeout := 15000;
-        Url := 'http://192.168.10.226:8089/map.png?lat=' + LatTxt + '&lon=' + LonTxt;
-        if not TryImportMap(Client, Url, InStr) then begin
-            Url := 'https://static-maps.yandex.ru/1.x/?ll=' + LonTxt + ',' + LatTxt + '&z=15&l=map&size=450,250&pt=' + LonTxt + ',' + LatTxt + ',pm2rdm';
-            if not TryImportMap(Client, Url, InStr) then
-                exit;
-        end;
+        // El servicio de 8089 solo sirve ficheros. Yandex sin idioma devuelve el mapa en ruso.
+        Url := 'https://static-maps.yandex.ru/1.x/?lang=es_ES&ll=' + LonTxt + ',' + LatTxt + '&z=16&l=map&size=650,360&pt=' + LonTxt + ',' + LatTxt + ',pm2rdm';
+        if not TryImportMap(Client, Url, InStr) then
+            exit;
         Sel.Mapa.ImportStream(InStr, 'Mapa');
     end;
 
