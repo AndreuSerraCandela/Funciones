@@ -315,10 +315,15 @@ report 50038 DisponibilidadWord
         LatTxt := ConvertStr(Format(Sel.PuntoY, 0, '<Precision,10:10><Standard Format,0>'), ',', '.');
         LonTxt := ConvertStr(Format(Sel.PuntoX, 0, '<Precision,10:10><Standard Format,0>'), ',', '.');
         Client.Timeout := 15000;
-        // El servicio de 8089 solo sirve ficheros. Yandex sin idioma devuelve el mapa en ruso.
-        Url := 'https://static-maps.yandex.ru/1.x/?lang=es_ES&ll=' + LonTxt + ',' + LatTxt + '&z=16&l=map&size=650,360&pt=' + LonTxt + ',' + LatTxt + ',pm2rdm';
-        if not TryImportMap(Client, Url, InStr) then
-            exit;
+        // El 8089 solo convierte un fichero a base64. El mapa sale de Google, en español.
+        Url := 'https://maps.googleapis.com/maps/api/staticmap?center=' + LatTxt + ',' + LonTxt +
+            '&zoom=16&size=640x360&scale=2&maptype=roadmap&language=es&markers=color:red%7C' + LatTxt + ',' + LonTxt +
+            '&key=' + GoogleMapsKey();
+        if not TryImportMap(Client, Url, InStr) then begin
+            Url := 'https://static-maps.yandex.ru/1.x/?lang=es_ES&ll=' + LonTxt + ',' + LatTxt + '&z=16&l=map&size=650,360&pt=' + LonTxt + ',' + LatTxt + ',pm2rdm';
+            if not TryImportMap(Client, Url, InStr) then
+                exit;
+        end;
         Sel.Mapa.ImportStream(InStr, 'Mapa');
     end;
 
@@ -332,5 +337,10 @@ report 50038 DisponibilidadWord
         if not Response.IsSuccessStatusCode() then
             Error('');
         Response.Content().ReadAs(InStr);
+    end;
+
+    local procedure GoogleMapsKey(): Text
+    begin
+        exit('AIzaSyDw_VuMVhBi6Yj0fWVZTpf32DxjpnjbCno');
     end;
 }

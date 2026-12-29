@@ -247,21 +247,14 @@ Report 50039 "Etiqueta orden fijacion Vallas"
                 end;
             end;
             If Not Resource2.GET(rOrden."Nº Orden", rOrden."Nº Imagen") Then Resource2.init;
-            If Resource2.Url <> '' Then begin
-                Base64 := Control.ToBase64StringOcr(Resource2.Url);
-                TempBlob.CreateOutStream(OutStr);
-                Base64Convert.FromBase64(base64, OutStr);
-                TempBlob.CreateInStream(InStr);
-                "Det_Orden_fijacion".Image.ImportStream(InStr, Resource2.Nombre);
-            end;
-            If Not Resource2.GET(rOrden."Nº Orden", rOrden."Nº Qr") Then Resource2.init;
-            If Resource2.Url <> '' Then begin
-                Base64 := Control.ToBase64StringOcr(Resource2.Url);
-                TempBlob.CreateOutStream(OutStr);
-                Base64Convert.FromBase64(base64, OutStr);
-                TempBlob.CreateInStream(InStr);
-                "Det_Orden_fijacion".Qr.ImportStream(InStr, Resource2.Nombre);
-            end;
+            If Resource2.Url <> '' Then
+                if Control.TryGetImageStreamFromUrl(Resource2.Url, TempBlob) then begin
+                    TempBlob.CreateInStream(InStr);
+                    "Det_Orden_fijacion".Image.ImportStream(InStr, Resource2.Nombre);
+                end;
+            Control.EnsureQrImageForFijacion(rOrden, Resource2, TempBlob);
+            TempBlob.CreateInStream(InStr);
+            "Det_Orden_fijacion".Qr.ImportStream(InStr, Resource2.Nombre);
             "Det_Orden_fijacion".Modify();
         end;
         if Not primero Then begin
@@ -290,21 +283,14 @@ Report 50039 "Etiqueta orden fijacion Vallas"
                 end;
             end;
             If not Resource2.GET(rOrden."Nº Orden", rOrden."Nº Imagen") Then Resource2.init;
-            If Resource2.Url <> '' Then begin
-                Base64 := Control.ToBase64StringOcr(Resource2.Url);
-                TempBlob.CreateOutStream(OutStr);
-                Base64Convert.FromBase64(base64, OutStr);
-                TempBlob.CreateInStream(InStr);
-                "Det_Orden_fijacion".Image2.ImportStream(InStr, Resource2.Nombre);
-            end;
-            If not Resource2.GET(rOrden."Nº Orden", rOrden."Nº Qr") Then Resource2.init;
-            If Resource2.Url <> '' Then begin
-                Base64 := Control.ToBase64StringOcr(Resource2.Url);
-                TempBlob.CreateOutStream(OutStr);
-                Base64Convert.FromBase64(base64, OutStr);
-                TempBlob.CreateInStream(InStr);
-                "Det_Orden_fijacion".Qr2.ImportStream(InStr, Resource2.Nombre);
-            end;
+            If Resource2.Url <> '' Then
+                if Control.TryGetImageStreamFromUrl(Resource2.Url, TempBlob) then begin
+                    TempBlob.CreateInStream(InStr);
+                    "Det_Orden_fijacion".Image2.ImportStream(InStr, Resource2.Nombre);
+                end;
+            Control.EnsureQrImageForFijacion(rOrden, Resource2, TempBlob);
+            TempBlob.CreateInStream(InStr);
+            "Det_Orden_fijacion".Qr2.ImportStream(InStr, Resource2.Nombre);
             "Det_Orden_fijacion".Modify();
         end;
         // if j = 3 Then begin

@@ -1595,8 +1595,21 @@ codeunit 50016 ControldeEventosTables
         if Rec."Descripcion proyecto" = '' THEN BEGIN
             if rProyecto.GET(Rec."Nº Proyecto") THEN
                 Rec.VALIDATE("Descripcion proyecto", rProyecto.Description);
+            Rec."Descripción operación" := Rec."Descripcion proyecto";
         END;
         //$003(F)
+    END;
+
+    [EventSubscriber(ObjectType::Table, Database::"Purchase Header", OnAfterValidateEvent, "Descripcion proyecto", false, false)]
+    LOCAL PROCEDURE Table38_OnValidateDesc_Proyecto(VAR Rec: Record "Purchase Header"; VAR xRec: Record "Purchase Header"; CurrFieldNo: Integer)
+    VAR
+        PurchaseLine: Record "Purchase Line";
+        rProyecto: Record 167;
+    BEGIN
+        IF CURRFIELDNO = rEC.FIELDNO("Descripcion proyecto") THEN BEGIN
+            Rec."Descripción operación" := Rec."Descripcion proyecto";
+
+        END;
     END;
 
     [EventSubscriber(ObjectType::Table, Database::"Purchase Header", 'OnAfterValidateEvent', 'Pay-to Vendor No.', false, false)]

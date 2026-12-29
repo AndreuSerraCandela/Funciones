@@ -3425,6 +3425,79 @@ VAR TempVATAmountLineRemainder: Record "VAT Amount Line" temporary);
     end;
 
     /// <summary>
+    /// Descarga una URL de imagen a TempBlob. False si la URL no existe o el fichero está vacío.
+    /// </summary>
+    procedure TryGetImageStreamFromUrl(Url: Text; var TempBlob: Codeunit "Temp Blob"): Boolean
+    var
+        Base64Convert: Codeunit "Base64 Convert";
+        OutStr: OutStream;
+        Base64: Text;
+    begin
+        if Url = '' then
+            exit(false);
+        Base64 := ToBase64StringOcr(Url);
+        if Base64 = '' then
+            exit(false);
+        Clear(TempBlob);
+        TempBlob.CreateOutStream(OutStr);
+        Base64Convert.FromBase64(Base64, OutStr);
+        exit(TempBlob.HasValue());
+    end;
+
+    /// <summary>
+    /// El QR de fijación es obligatorio. Si la URL de storage no tiene fichero, se genera y se sube.
+    /// </summary>
+    procedure EnsureQrImageForFijacion(var rOrden: Record "Orden fijación"; var Images: Record "Imagenes Orden fijación"; var TempBlob: Codeunit "Temp Blob")
+    var
+        gTask: Codeunit DropBox;
+        Base64Convert: Codeunit "Base64 Convert";
+        InStr: InStream;
+        Base64: Text;
+        QrPayload: Text;
+        QrRecExists: Boolean;
+        FileName: Text;
+    begin
+        if rOrden."Nº Qr" = 0 then
+            Error('La línea de la orden %1 (recurso %2) no tiene Nº Qr. Vuelva a generar la orden de fijación.', rOrden."Nº Orden", rOrden."Nº Recurso");
+
+        QrRecExists := Images.GET(rOrden."Nº Orden", rOrden."Nº Qr");
+        if QrRecExists then
+            if TryGetImageStreamFromUrl(Images.Url, TempBlob) then
+                exit;
+
+        QrPayload := 'https://gtasks-app.deploy.malla.es/IdQr/' + Format(rOrden."Nº Orden") + '-' + Format(rOrden."Nº Qr");
+        Clear(TempBlob);
+        if not gTask.GenerateQRCodeImage(QrPayload, TempBlob) then
+            Error('No se pudo generar el QR de la orden %1 (recurso %2).', rOrden."Nº Orden", rOrden."Nº Recurso");
+        if not TempBlob.HasValue() then
+            Error('No se pudo generar el QR de la orden %1 (recurso %2).', rOrden."Nº Orden", rOrden."Nº Recurso");
+
+        TempBlob.CreateInStream(InStr);
+        Base64 := Base64Convert.ToBase64(InStr);
+        if Base64 = '' then
+            Error('El QR generado de la orden %1 está vacío.', rOrden."Nº Orden");
+
+        if not QrRecExists then begin
+            Images.Init();
+            Images."Nº Orden" := rOrden."Nº Orden";
+            Images."Nº Imagen" := rOrden."Nº Qr";
+            Images."Es Qr" := true;
+        end;
+        FileName := Images.Nombre;
+        if FileName = '' then
+            FileName := 'Qr_' + Format(rOrden."Nº Orden") + '-' + Format(rOrden."Nº Recurso") + '.png';
+        Images.Nombre := CopyStr(FileName, 1, MaxStrLen(Images.Nombre));
+        Images."Es Qr" := true;
+        Images.Url := FormBase64ToUrl(Base64, Images.Nombre, Images.Id);
+        if Images.Url = '' then
+            Error('No se pudo guardar el QR de la orden %1 en documentos.malla.es.', rOrden."Nº Orden");
+        if QrRecExists then
+            Images.Modify()
+        else
+            Images.Insert();
+    end;
+
+    /// <summary>
     /// DeleteId.
     /// </summary>
     /// <param name="Id">Integer.</param>
